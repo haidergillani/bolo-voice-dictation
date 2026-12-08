@@ -1,0 +1,106 @@
+<p align="center"><img src="Resources/AppIcon.png" width="128" alt="Murmur icon"></p>
+
+# Murmur
+
+A free, open-source dictation app for Mac.
+
+Hold **fn**, talk, let go, and your words appear wherever your cursor is: Slack, email, docs, your code editor, anywhere you can type.
+
+- Removes the "um"s and "so"s, and handles "Tuesday... no wait, Wednesday"
+- Adds punctuation, makes lists, and sends on "press enter"
+- Learns the names you actually use (fix "Ina" to "Ena" once and it remembers)
+- Writes casually in chats and properly in email
+- Runs 100% on your Mac. No account, no cloud, no credits to run out of
+
+It uses OpenAI's open-source [Whisper](https://github.com/openai/whisper) model, running locally through [WhisperKit](https://github.com/argmaxinc/WhisperKit) on Apple's Neural Engine. Your voice never leaves your laptop.
+
+## Install
+
+**Download:** grab `Murmur.zip` from the [latest release](../../releases/latest), unzip it, and drag **Murmur.app** to Applications.
+
+Builds made by this repo's CI are ad-hoc signed, not notarized, so the first time you open it macOS will say it can't check it. Right-click Murmur.app → **Open** → **Open** (or System Settings → Privacy & Security → **Open Anyway**).
+
+**Build it yourself** (Xcode 16 or newer; Xcode 26 to get the Apple Intelligence polish):
+
+```sh
+git clone <this repo> && cd murmur
+./scripts/build-app.sh
+open build/Murmur.app
+```
+
+## First run
+
+Murmur lives in the menu bar (the waveform icon). On first launch it walks you through:
+
+1. **Microphone**: to hear you while you hold the key.
+2. **Input Monitoring**: to notice the fn key.
+3. **Accessibility**: to type the text into the app you're using.
+4. **fn key setting**: in System Settings → Keyboard, set **"Press 🌐 key to"** to **"Do Nothing"**, so macOS doesn't open the emoji picker when you hold fn. (Or pick Right Option / Right Command as your key in Settings.)
+
+It then downloads the speech model once (~630 MB for the default; smaller ones are in Settings). After that it works offline.
+
+## Using it
+
+| Say | You get |
+|---|---|
+| "um so I think we should, uh, ship Friday" | I think we should ship Friday. |
+| "let's meet Tuesday... no wait, Wednesday" | Let's meet Wednesday. |
+| "send it to John, sorry, Jane" | Send it to Jane. |
+| "three things: first milk, second eggs, third bread" | Three things: 1. Milk 2. Eggs 3. Bread (as a real list) |
+| "sounds good see you there press enter" | Sounds good see you there ⏎ (sent) |
+| "hey team new line are we still on question mark" | Hey team / Are we still on? |
+| "scratch that" | Deletes the sentence before it |
+
+**Styles by app.** Murmur looks at the app (and, in browsers, the tab title) you're typing into:
+
+- **Casual**: Slack, Messages, WhatsApp, Discord, Telegram, Teams… No stiff period at the end of a one-liner.
+- **Formal**: Mail, Outlook, Gmail, Superhuman… Greeting and sign-off on their own lines, full sentences.
+- **Code**: VS Code, Cursor, Xcode, Zed, JetBrains, Terminal, iTerm, Ghostty… Cleaned up, nothing added.
+- **Standard**: everything else.
+
+You can override any app in Settings → Styles.
+
+**Vocabulary.** Add names and terms in Settings → Vocabulary. They prime Whisper (so it hears them right) and fix near-misses afterwards ("Enna" → "Ena", "day young" → "Dayoung"). If you correct a name right after Murmur types it, Murmur notices and learns the fix. It only reads the field it just typed into, only for a short while, and only keeps the corrected word.
+
+**Apple Intelligence polish (optional).** On macOS 26 with Apple Intelligence turned on, Murmur can run a second, on-device cleanup pass for smoother grammar and tone. If the model is unavailable, slow, or changes what you said, Murmur keeps its rule-based result.
+
+**Menu bar.** Paste Last Dictation, recent dictations (kept in memory only, gone when you quit), Settings.
+
+## Privacy
+
+- Audio is recorded only while you hold the key, transcribed on-device, and thrown away.
+- No account, no analytics, no network calls except the one-time model download from Hugging Face.
+- Your vocabulary is a JSON file at `~/Library/Application Support/Murmur/vocabulary.json`.
+
+## How it works
+
+```
+fn down ─► AVAudioEngine (16 kHz mono) ─► fn up ─► WhisperKit (Whisper on the Neural Engine)
+        ─► MurmurCore cleanup: fillers → self-corrections → spoken punctuation → vocabulary → lists → style
+        ─► optional Apple Intelligence polish ─► paste at the cursor (clipboard restored) ─► ⏎ if asked
+```
+
+| Path | What's there |
+|---|---|
+| `Sources/MurmurCore/` | The text cleanup engine. Plain Foundation, no Apple-only APIs, fully unit-tested. |
+| `Sources/Murmur/` | The macOS app: hotkey, recording, transcription, pasting, overlay, settings. |
+| `Sources/murmur-clean/` | A tiny CLI to try the cleanup without a mic. |
+| `Tests/MurmurCoreTests/` | Tests for the cleanup engine. |
+| `scripts/build-app.sh` | Builds, signs and zips `Murmur.app`. |
+
+Try the cleanup engine from a terminal (works on Linux too):
+
+```sh
+swift run murmur-clean --style casual "um so let's meet tuesday no wait wednesday press enter"
+# Let's meet Wednesday  ⏎
+```
+
+Run the tests with `swift test`.
+
+## Contributing
+
+Grab it, fork it, break it. Issues and PRs welcome. The most useful contributions are new cleanup rules with tests in `Tests/MurmurCoreTests`, and bundle IDs for apps that should be casual, formal or code in `Sources/MurmurCore/Style.swift`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

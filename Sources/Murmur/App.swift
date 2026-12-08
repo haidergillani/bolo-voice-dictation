@@ -1,0 +1,145 @@
+import AppKit
+import Combine
+import ServiceManagement
+import SwiftUI
+
+@main
+enum MurmurMain {
+    @MainActor static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.setActivationPolicy(.accessory)  // menu bar only, no Dock icon
+        withExtendedLifetime(delegate) { app.run() }
+    }
+}
+
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+    private var statusItem: NSStatusItem!
+    private let controller = DictationController()
+    private var settingsWindow: NSWindow?
+    private var cancellables: Set<AnyCancellable> = []
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        updateIcon()
+        let menu = NSMenu()
+        menu.delegate = self
+        statusItem.menu = menu
+
+        controller.start()
+        controller.$phase.sink { [weak self] _ in self?.updateIcon() }.store(in: &cancellables)
+
+        if !AppSettings.shared.hasCompletedOnboarding || !Permissions.allGranted {
+            openSettings(tab: .setup)
+        }
+    }
+
+    private func updateIcon() {
+        let name: String
+        switch controller.phase {
+        case .idle: name = "waveform"
+        case .recording: name = "waveform.circle.fill"
+        case .processing: name = "ellipsis.circle"
+        }
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: "Murmur")
+        image?.isTemplate = true
+        statusItem.button?.image = image
+    }
+
+    // Rebuild the menu each time it opens so status lines are current.
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        let settings = AppSettings.shared
+
+        let status: String
+        if !controller.hotkeyActive {
+            status = "⚠︎ Needs Input Monitoring permission"
+        } else if controller.transcriber.isReady {
+            status = "Hold \(settings.hotkey.label) and talk"
+        } else {
+            status = controller.transcriber.state.label
+        }
+        let statusItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
+        statusItem.isEnabled = false
+        menu.addItem(statusItem)
+        menu.addItem(.separator())
+
+        let paste = NSMenuItem(title: "Paste Last Dictation", action: #selector(pasteLast), keyEquivalent: "")
+        paste.target = self
+        paste.isEnabled = !History.shared.entries.isEmpty
+        menu.addItem(paste)
+
+        if !History.shared.entries.isEmpty {
+            let recent = NSMenuItem(title: "Recent", action: nil, keyEquivalent: "")
+            let sub = NSMenu()
+            for entry in History.shared.entries.prefix(10) {
+                let title = entry.text.replacingOccurrences(of: "\n", with: " ")
+                let item = NSMenuItem(title: String(title.prefix(60)) + (title.count > 60 ? "…" : ""),
+                                      action: #selector(copyEntry(_:)), keyEquivalent: "")
+                item.representedObject = entry.text
+                item.target = self
+                item.toolTip = "Copy to clipboard"
+                sub.addItem(item)
+            }
+            recent.submenu = sub
+            menu.addItem(recent)
+        }
+        menu.addItem(.separator())
+
+        if !controller.hotkeyActive {
+            let fix = NSMenuItem(title: "Set Up Permissions…", action: #selector(openSetup), keyEquivalent: "")
+            fix.target = self
+            menu.addItem(fix)
+        }
+        let open = NSMenuItem(title: "Settings…", action: #selector(openGeneral), keyEquivalent: ",")
+        open.target = self
+        menu.addItem(open)
+        let vocab = NSMenuItem(title: "Vocabulary…", action: #selector(openVocabulary), keyEquivalent: "")
+        vocab.target = self
+        menu.addItem(vocab)
+        menu.addItem(.separator())
+        let quit = NSMenuItem(title: "Quit Murmur", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        menu.addItem(quit)
+    }
+
+    @objc private func pasteLast() { controller.pasteLast() }
+
+    @objc private func copyEntry(_ sender: NSMenuItem) {
+        guard let text = sender.representedObject as? String else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    @objc private func openGeneral() { openSettings(tab: .general) }
+    @objc private func openVocabulary() { openSettings(tab: .vocabulary) }
+    @objc private func openSetup() { openSettings(tab: .setup) }
+
+    func openSettings(tab: SettingsTab) {
+        SettingsRouter.shared.tab = tab
+        if settingsWindow == nil {
+            let view = SettingsView(controller: controller)
+            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            window.title = "Murmur"
+            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.isReleasedWhenClosed = false
+            window.center()
+            settingsWindow = window
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        settingsWindow?.makeKeyAndOrderFront(nil)
+    }
+}
+
+enum LaunchAtLogin {
+    static var isEnabled: Bool { SMAppService.mainApp.status == .enabled }
+
+    static func set(_ enabled: Bool) {
+        do {
+            if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
+        } catch {
+            NSLog("Murmur: launch at login change failed: \(error.localizedDescription)")
+        }
+    }
+}
