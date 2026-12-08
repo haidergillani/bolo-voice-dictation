@@ -103,7 +103,7 @@ struct SetupView: View {
                 GroupBox {
                     HStack {
                         Image(systemName: controller.transcriber.isReady ? "checkmark.circle.fill" : "arrow.down.circle")
-                            .foregroundStyle(controller.transcriber.isReady ? .green : .secondary)
+                            .foregroundStyle(controller.transcriber.isReady ? Color.green : Color.secondary)
                         VStack(alignment: .leading) {
                             Text("Speech model").font(.headline)
                             Text(controller.transcriber.state.label).foregroundStyle(.secondary)
@@ -154,7 +154,7 @@ struct PermissionRow: View {
         HStack(spacing: 12) {
             Image(systemName: granted ? "checkmark.circle.fill" : "circle")
                 .font(.title2)
-                .foregroundStyle(granted ? .green : .secondary)
+                .foregroundStyle(granted ? Color.green : Color.secondary)
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.headline)
                 Text(detail).foregroundStyle(.secondary)
