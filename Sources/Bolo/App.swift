@@ -4,7 +4,7 @@ import ServiceManagement
 import SwiftUI
 
 @main
-enum MurmurMain {
+enum BoloMain {
     @MainActor static func main() {
         let app = NSApplication.shared
         let delegate = AppDelegate()
@@ -43,7 +43,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case .recording: name = "waveform.circle.fill"
         case .processing: name = "ellipsis.circle"
         }
-        let image = NSImage(systemSymbolName: name, accessibilityDescription: "Murmur")
+        let image = NSImage(systemSymbolName: name, accessibilityDescription: "Bolo")
         image?.isTemplate = true
         statusItem.button?.image = image
     }
@@ -100,7 +100,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         vocab.target = self
         menu.addItem(vocab)
         menu.addItem(.separator())
-        let quit = NSMenuItem(title: "Quit Murmur", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit Bolo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(quit)
     }
 
@@ -121,7 +121,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if settingsWindow == nil {
             let view = SettingsView(controller: controller)
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
-            window.title = "Murmur"
+            window.title = "Bolo"
             window.styleMask = [.titled, .closable, .miniaturizable]
             window.isReleasedWhenClosed = false
             window.center()
@@ -139,7 +139,7 @@ enum LaunchAtLogin {
         do {
             if enabled { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            NSLog("Murmur: launch at login change failed: \(error.localizedDescription)")
+            NSLog("Bolo: launch at login change failed: \(error.localizedDescription)")
         }
     }
 }

@@ -87,7 +87,7 @@ final class Transcriber: ObservableObject {
         }
     }
 
-    /// A model already on disk, so Murmur works fully offline after the first download.
+    /// A model already on disk, so Bolo works fully offline after the first download.
     static func localFolder(for model: String) -> URL? {
         let fm = FileManager.default
         guard let enumerator = fm.enumerator(

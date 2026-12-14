@@ -1,5 +1,5 @@
 import AppKit
-import MurmurCore
+import BoloCore
 import SwiftUI
 
 enum SettingsTab: String, Hashable {
@@ -50,7 +50,7 @@ struct SetupView: View {
         let _ = tick
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Welcome to Murmur").font(.title2.bold())
+                Text("Welcome to Bolo").font(.title2.bold())
                 Text("Hold \(settings.hotkey.label), talk, let go. Your words appear wherever your cursor is. Everything runs on this Mac.")
                     .foregroundStyle(.secondary)
 
@@ -113,11 +113,11 @@ struct SetupView: View {
                     .padding(4)
                 }
 
-                Text("After granting Input Monitoring or Accessibility, macOS sometimes needs Murmur to be restarted.")
+                Text("After granting Input Monitoring or Accessibility, macOS sometimes needs Bolo to be restarted.")
                     .font(.footnote).foregroundStyle(.secondary)
 
                 HStack {
-                    Button("Restart Murmur") { relaunch() }
+                    Button("Restart Bolo") { relaunch() }
                     Spacer()
                     Button("Done") {
                         settings.hasCompletedOnboarding = true
@@ -210,7 +210,7 @@ struct GeneralView: View {
                 Toggle("Learn names when I fix them", isOn: $settings.learnFromEdits)
                 Toggle("Polish with Apple Intelligence (on-device)", isOn: $settings.polishWithAppleIntelligence)
                 if settings.polishWithAppleIntelligence, !Polisher.isAvailable {
-                    Text(Polisher.unavailableReason + " Murmur uses its built-in rules instead.")
+                    Text(Polisher.unavailableReason + " Bolo uses its built-in rules instead.")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
             }
@@ -229,7 +229,7 @@ struct VocabularyView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Names and words Murmur should spell your way. They're also used to prime Whisper, so it hears them right.")
+            Text("Names and words Bolo should spell your way. They're also used to prime Whisper, so it hears them right.")
                 .foregroundStyle(.secondary)
             HStack {
                 TextField("Add a name or term, e.g. Dayoung", text: $newTerm)
@@ -288,7 +288,7 @@ struct StylesView: View {
     var body: some View {
         Form {
             Section {
-                Text("Murmur adapts to the app you're in: casual in chats, proper in email, plain in code editors. Browsers are matched by tab title (Gmail, Slack, WhatsApp…).")
+                Text("Bolo adapts to the app you're in: casual in chats, proper in email, plain in code editors. Browsers are matched by tab title (Gmail, Slack, WhatsApp…).")
                     .foregroundStyle(.secondary)
                 Toggle("In chats, start messages lowercase", isOn: $settings.casualLowercase)
             }
@@ -345,7 +345,7 @@ struct HistoryView: View {
     var body: some View {
         VStack(alignment: .leading) {
             HStack {
-                Text("Your last 20 dictations. Kept in memory only; gone when Murmur quits.")
+                Text("Your last 20 dictations. Kept in memory only; gone when Bolo quits.")
                     .foregroundStyle(.secondary)
                 Spacer()
                 Button("Clear") { history.clear() }.disabled(history.entries.isEmpty)

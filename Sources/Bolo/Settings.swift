@@ -1,12 +1,12 @@
 import AppKit
 import Combine
 import Foundation
-import MurmurCore
+import BoloCore
 
 enum AppPaths {
     static var support: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
-        let dir = base.appendingPathComponent("Murmur", isDirectory: true)
+        let dir = base.appendingPathComponent("Bolo", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
@@ -53,11 +53,11 @@ struct WhisperModelOption: Identifiable, Hashable {
 
     static let all: [WhisperModelOption] = [
         WhisperModelOption(id: "openai_whisper-large-v3-v20240930_turbo_632MB", name: "Best (Large v3 Turbo)",
-                           detail: "~630 MB. Most accurate. Recommended on Apple Silicon."),
+                           detail: "~630 MB. Most accurate."),
         WhisperModelOption(id: "openai_whisper-small.en", name: "Balanced (Small, English)",
                            detail: "~480 MB. Good accuracy, lighter."),
         WhisperModelOption(id: "openai_whisper-base.en", name: "Fast (Base, English)",
-                           detail: "~140 MB. Fastest, for older Macs."),
+                           detail: "~140 MB. Fastest, slightly less accurate."),
     ]
 }
 

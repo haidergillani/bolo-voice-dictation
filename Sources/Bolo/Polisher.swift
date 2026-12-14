@@ -1,5 +1,5 @@
 import Foundation
-import MurmurCore
+import BoloCore
 #if canImport(FoundationModels)
 import FoundationModels
 #endif
@@ -7,7 +7,7 @@ import FoundationModels
 /// Optional second pass with Apple's on-device language model (Apple Intelligence,
 /// macOS 26+). It smooths grammar and tone a bit more than the rules can.
 /// Runs entirely on the Mac. If it's unavailable, slow, or drifts from what you
-/// said, Murmur quietly keeps the rule-based result.
+/// said, Bolo quietly keeps the rule-based result.
 enum Polisher {
     static var isAvailable: Bool {
         #if canImport(FoundationModels)

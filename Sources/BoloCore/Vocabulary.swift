@@ -2,7 +2,7 @@ import Foundation
 
 /// The words you actually use: names, product terms, jargon.
 ///
-/// Murmur uses it twice: as a hint to Whisper before transcribing, and to fix
+/// Bolo uses it twice: as a hint to Whisper before transcribing, and to fix
 /// near-misses afterwards ("Enna" -> "Ena", "day young" -> "Dayoung").
 public struct Vocabulary: Codable, Equatable {
     /// Words to spell exactly like this. "Ena", "Dayoung", "GitHub".
@@ -151,14 +151,14 @@ public struct Vocabulary: Codable, Equatable {
     }
 }
 
-/// One fix learned from watching you edit what Murmur typed.
+/// One fix learned from watching you edit what Bolo typed.
 public struct Correction: Equatable, Codable {
     public let from: String
     public let to: String
     public init(from: String, to: String) { self.from = from; self.to = to }
 }
 
-/// Compares what Murmur typed with what it looks like after you edited it.
+/// Compares what Bolo typed with what it looks like after you edited it.
 public enum CorrectionLearner {
     public static func learn(inserted: String, edited: String) -> [Correction] {
         let a = Tokens.split(inserted).filter { !Tokens.isBreak($0) }

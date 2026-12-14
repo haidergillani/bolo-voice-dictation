@@ -58,7 +58,7 @@ public enum FillerRemover {
 
         // Discourse fillers at the start of a sentence.
         t = Regex.replace(t, start + #"(?:(?:okay|ok|yeah|alright|right|well)[,]?[ \t]+)?so,[ \t]*"#, with: "$1")
-        t = Regex.replace(t, start + #"(?:(?:okay|ok|yeah|alright|well)[,]?[ \t]+)?so[ \t]+(?=(?:i|i'm|i've|i'll|we|we're|you|they|he|she|it|it's|basically|the|this|that|let's|let|my|our|there|here)\b)"#, with: "$1")
+        t = Regex.replace(t, start + #"(?:(?:okay|ok|yeah|alright|well)[,]?[ \t]+)?so[ \t]+(?=(?:i|i'm|i've|i'll|we|we're|you|they|he|she|it|it's|basically|the|this|that|let's|lets|let|my|our|there|here)\b)"#, with: "$1")
         t = Regex.replace(t, start + #"(?:basically|like|i mean|you know|anyway|anyways),[ \t]*"#, with: "$1")
         t = Regex.replace(t, start + #"basically[ \t]+"#, with: "$1")
         t = Regex.replace(t, #",[ \t]*(?:you know|you know what i mean)(?=[.!?]|$)"#, with: "")

@@ -1,5 +1,5 @@
 import XCTest
-@testable import MurmurCore
+@testable import BoloCore
 
 final class PipelineTests: XCTestCase {
     let pipeline = DictationPipeline()

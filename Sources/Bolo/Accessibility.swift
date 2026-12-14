@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 import AVFoundation
-import MurmurCore
+import BoloCore
 
 /// Reads where you're typing (app, window title, text field) via the Accessibility API.
 enum FocusReader {
@@ -67,8 +67,8 @@ enum Permissions {
     }
 }
 
-/// After Murmur types something, peeks at the field a bit later. If you fixed a
-/// name ("Ina" -> "Ena"), Murmur learns it so next time it's right.
+/// After Bolo types something, peeks at the field a bit later. If you fixed a
+/// name ("Ina" -> "Ena"), Bolo learns it so next time it's right.
 @MainActor
 final class CorrectionWatcher {
     private struct Pending {
@@ -123,7 +123,7 @@ final class CorrectionWatcher {
 
     private func check() {
         guard var p = pending, let now = FocusReader.value(of: p.element), now != p.before else { return }
-        // Only trust edits inside what Murmur typed: the text around it must be unchanged.
+        // Only trust edits inside what Bolo typed: the text around it must be unchanged.
         guard now.hasPrefix(p.prefix), now.hasSuffix(p.suffix),
               now.count >= p.prefix.count + p.suffix.count else { return }
         let start = now.index(now.startIndex, offsetBy: p.prefix.count)

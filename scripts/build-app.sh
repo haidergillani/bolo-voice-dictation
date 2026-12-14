@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# Builds Murmur.app (and a zip) into ./build.
+# Builds Bolo.app (and a zip) into ./build.
 #
 #   ./scripts/build-app.sh                 # ad-hoc signed, for your own Mac
-#   UNIVERSAL=1 ./scripts/build-app.sh     # Apple Silicon + Intel
 #   SIGN_IDENTITY="Developer ID Application: You (TEAMID)" ./scripts/build-app.sh
 #
 # Note: with ad-hoc signing, macOS treats every rebuild as a new app, so you may
@@ -13,32 +12,18 @@ cd "$(dirname "$0")/.."
 VERSION="${VERSION:-$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//' || true)}"
 VERSION="${VERSION:-0.1.0}"
 BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
-BUNDLE_ID="${BUNDLE_ID:-io.github.murmur-dictation}"
+BUNDLE_ID="${BUNDLE_ID:-io.github.bolo-dictation}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
-echo "==> Building Murmur ${VERSION} (${BUILD})"
-if [[ "${UNIVERSAL:-0}" == "1" ]]; then
-  # One arch at a time: building both in a single `swift build` trips a SwiftPM
-  # bug with WhisperKit's two CLI products ("duplicate key ... ArgmaxCLI").
-  BINARIES=()
-  for arch in arm64 x86_64; do
-    swift build -c release --product Murmur --arch "$arch"
-    BINARIES+=("$(swift build -c release --arch "$arch" --show-bin-path)/Murmur")
-  done
-  BIN_DIR="$(swift build -c release --arch arm64 --show-bin-path)"
-  mkdir -p build
-  lipo -create -output build/Murmur-universal "${BINARIES[@]}"
-  EXECUTABLE="build/Murmur-universal"
-else
-  swift build -c release --product Murmur
-  BIN_DIR="$(swift build -c release --show-bin-path)"
-  EXECUTABLE="$BIN_DIR/Murmur"
-fi
+echo "==> Building Bolo ${VERSION} (${BUILD}) for Apple Silicon"
+swift build -c release --product Bolo --arch arm64
+BIN_DIR="$(swift build -c release --arch arm64 --show-bin-path)"
+EXECUTABLE="$BIN_DIR/Bolo"
 
-APP="build/Murmur.app"
+APP="build/Bolo.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$EXECUTABLE" "$APP/Contents/MacOS/Murmur"
+cp "$EXECUTABLE" "$APP/Contents/MacOS/Bolo"
 sed -e "s/__VERSION__/${VERSION}/" -e "s/__BUILD__/${BUILD}/" -e "s/__BUNDLE_ID__/${BUNDLE_ID}/" \
   Resources/Info.plist > "$APP/Contents/Info.plist"
 
@@ -60,12 +45,12 @@ fi
 
 echo "==> Signing (${SIGN_IDENTITY})"
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
-  codesign --force --deep --sign - --entitlements Resources/Murmur.entitlements "$APP"
+  codesign --force --deep --sign - --entitlements Resources/Bolo.entitlements "$APP"
 else
   codesign --force --deep --options runtime --timestamp --sign "$SIGN_IDENTITY" \
-    --entitlements Resources/Murmur.entitlements "$APP"
+    --entitlements Resources/Bolo.entitlements "$APP"
 fi
 
-(cd build && rm -f Murmur.zip && ditto -c -k --keepParent Murmur.app Murmur.zip)
-echo "==> Done: $APP  (and build/Murmur.zip)"
-echo "    Install: drag build/Murmur.app to /Applications, then open it."
+(cd build && rm -f Bolo.zip && ditto -c -k --keepParent Bolo.app Bolo.zip)
+echo "==> Done: $APP  (and build/Bolo.zip)"
+echo "    Install: drag build/Bolo.app to /Applications, then open it."

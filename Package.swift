@@ -1,18 +1,18 @@
 // swift-tools-version:5.10
 import PackageDescription
 
-// MurmurCore is plain Foundation (text cleanup, vocabulary, tone) and builds and
-// tests anywhere, including Linux CI. The Murmur app itself needs macOS.
+// BoloCore is plain Foundation (text cleanup, vocabulary, tone) and builds and
+// tests anywhere, including Linux CI. The Bolo app itself needs macOS.
 
 var products: [Product] = [
-    .library(name: "MurmurCore", targets: ["MurmurCore"]),
-    .executable(name: "murmur-clean", targets: ["murmur-clean"]),
+    .library(name: "BoloCore", targets: ["BoloCore"]),
+    .executable(name: "bolo-clean", targets: ["bolo-clean"]),
 ]
 var dependencies: [Package.Dependency] = []
 var targets: [Target] = [
-    .target(name: "MurmurCore"),
-    .executableTarget(name: "murmur-clean", dependencies: ["MurmurCore"]),
-    .testTarget(name: "MurmurCoreTests", dependencies: ["MurmurCore"]),
+    .target(name: "BoloCore"),
+    .executableTarget(name: "bolo-clean", dependencies: ["BoloCore"]),
+    .testTarget(name: "BoloCoreTests", dependencies: ["BoloCore"]),
 ]
 
 #if os(macOS)
@@ -21,9 +21,9 @@ dependencies.append(
 )
 targets.append(
     .executableTarget(
-        name: "Murmur",
+        name: "Bolo",
         dependencies: [
-            "MurmurCore",
+            "BoloCore",
             .product(name: "WhisperKit", package: "WhisperKit"),
         ],
         linkerSettings: [
@@ -34,11 +34,11 @@ targets.append(
         ]
     )
 )
-products.append(.executable(name: "Murmur", targets: ["Murmur"]))
+products.append(.executable(name: "Bolo", targets: ["Bolo"]))
 #endif
 
 let package = Package(
-    name: "Murmur",
+    name: "Bolo",
     platforms: [.macOS(.v14)],
     products: products,
     dependencies: dependencies,

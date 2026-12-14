@@ -1,9 +1,9 @@
 import Foundation
-import MurmurCore
+import BoloCore
 
-// Try Murmur's cleanup without a microphone:
-//   swift run murmur-clean --style casual "um so let's meet tuesday no wait wednesday"
-//   echo "first milk second eggs third bread" | swift run murmur-clean
+// Try Bolo's cleanup without a microphone:
+//   swift run bolo-clean --style casual "um so let's meet tuesday no wait wednesday"
+//   echo "first milk second eggs third bread" | swift run bolo-clean
 var args = Array(CommandLine.arguments.dropFirst())
 var style = WritingStyle.standard
 var terms: [String] = []
@@ -20,7 +20,7 @@ while !args.isEmpty {
     case "--term", "-t":
         if let v = args.first { terms.append(v); args.removeFirst() }
     case "-h", "--help":
-        print("usage: murmur-clean [--style casual|standard|formal|code] [--term Name ...] [text]")
+        print("usage: bolo-clean [--style casual|standard|formal|code] [--term Name ...] [text]")
         exit(0)
     default:
         texts.append(a)

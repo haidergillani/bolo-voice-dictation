@@ -1,7 +1,7 @@
 import AppKit
 import ApplicationServices
 import Combine
-import MurmurCore
+import BoloCore
 
 /// Hold the key → record → Whisper → clean up → type it where your cursor is.
 @MainActor
@@ -66,7 +66,7 @@ final class DictationController: ObservableObject {
         guard phase == .idle else { return }
         guard Permissions.microphone == .authorized else {
             Permissions.requestMicrophone { _ in }
-            overlay.flash("Murmur needs microphone access")
+            overlay.flash("Bolo needs microphone access")
             return
         }
         watcher.flush()
@@ -158,7 +158,7 @@ final class DictationController: ObservableObject {
         }
 
         overlay.hide()
-        // If you switched apps while Murmur was thinking, still type into what's focused now.
+        // If you switched apps while Bolo was thinking, still type into what's focused now.
         if result.text.isEmpty {
             TextInserter.pressReturn()
         } else {
