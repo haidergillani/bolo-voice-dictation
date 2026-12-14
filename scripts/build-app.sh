@@ -16,19 +16,29 @@ BUILD="${BUILD:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 BUNDLE_ID="${BUNDLE_ID:-io.github.murmur-dictation}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"
 
-ARCH_FLAGS=()
-if [[ "${UNIVERSAL:-0}" == "1" ]]; then
-  ARCH_FLAGS=(--arch arm64 --arch x86_64)
-fi
-
 echo "==> Building Murmur ${VERSION} (${BUILD})"
-swift build -c release --product Murmur "${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}"
-BIN_DIR="$(swift build -c release --show-bin-path "${ARCH_FLAGS[@]+"${ARCH_FLAGS[@]}"}")"
+if [[ "${UNIVERSAL:-0}" == "1" ]]; then
+  # One arch at a time: building both in a single `swift build` trips a SwiftPM
+  # bug with WhisperKit's two CLI products ("duplicate key ... ArgmaxCLI").
+  BINARIES=()
+  for arch in arm64 x86_64; do
+    swift build -c release --product Murmur --arch "$arch"
+    BINARIES+=("$(swift build -c release --arch "$arch" --show-bin-path)/Murmur")
+  done
+  BIN_DIR="$(swift build -c release --arch arm64 --show-bin-path)"
+  mkdir -p build
+  lipo -create -output build/Murmur-universal "${BINARIES[@]}"
+  EXECUTABLE="build/Murmur-universal"
+else
+  swift build -c release --product Murmur
+  BIN_DIR="$(swift build -c release --show-bin-path)"
+  EXECUTABLE="$BIN_DIR/Murmur"
+fi
 
 APP="build/Murmur.app"
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN_DIR/Murmur" "$APP/Contents/MacOS/Murmur"
+cp "$EXECUTABLE" "$APP/Contents/MacOS/Murmur"
 sed -e "s/__VERSION__/${VERSION}/" -e "s/__BUILD__/${BUILD}/" -e "s/__BUNDLE_ID__/${BUNDLE_ID}/" \
   Resources/Info.plist > "$APP/Contents/Info.plist"
 
