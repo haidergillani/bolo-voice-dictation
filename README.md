@@ -20,7 +20,12 @@ Requires a Mac with Apple Silicon (M1 or newer) and macOS 14 Sonoma or later.
 
 **Download:** grab `Bolo.zip` from the [latest release](../../releases/latest), unzip it, and drag **Bolo.app** to Applications.
 
-Builds made by this repo's CI are ad-hoc signed, not notarized, so the first time you open it macOS will say it can't check it. Right-click Bolo.app → **Open** → **Open** (or System Settings → Privacy & Security → **Open Anyway**).
+Bolo isn't notarized by Apple yet, so the first time you open it macOS says it "could not verify Bolo is free of malware". Click **Done** (not Move to Trash), then either:
+
+- open **System Settings → Privacy & Security**, scroll down, click **Open Anyway** next to the Bolo message, and confirm; or
+- run `xattr -dr com.apple.quarantine /Applications/Bolo.app` in Terminal, then open Bolo normally.
+
+You only need to do this once.
 
 **Build it yourself** (Xcode 16 or newer; Xcode 26 to get the Apple Intelligence polish):
 
