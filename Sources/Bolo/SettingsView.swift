@@ -2,149 +2,355 @@ import AppKit
 import BoloCore
 import SwiftUI
 
-enum SettingsTab: String, Hashable {
-    case setup, general, vocabulary, styles, history
+enum SettingsTab: String, Hashable, CaseIterable, Identifiable {
+    case home, shortcut, speech, writing, vocabulary, history, privacy
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .home: return "Home"
+        case .shortcut: return "Talk Key"
+        case .speech: return "Speech"
+        case .writing: return "Writing"
+        case .vocabulary: return "Vocabulary"
+        case .history: return "History"
+        case .privacy: return "Privacy"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .home: return "house"
+        case .shortcut: return "keyboard"
+        case .speech: return "waveform"
+        case .writing: return "text.bubble"
+        case .vocabulary: return "character.book.closed"
+        case .history: return "clock.arrow.circlepath"
+        case .privacy: return "lock.shield"
+        }
+    }
 }
 
 final class SettingsRouter: ObservableObject {
     static let shared = SettingsRouter()
-    @Published var tab: SettingsTab = .general
+    @Published var tab: SettingsTab = .home
 }
 
 struct SettingsView: View {
     @ObservedObject var controller: DictationController
     @ObservedObject var router = SettingsRouter.shared
+    @ObservedObject var settings = AppSettings.shared
 
     var body: some View {
-        TabView(selection: $router.tab) {
-            SetupView(controller: controller)
-                .tabItem { Label("Setup", systemImage: "checkmark.shield") }
-                .tag(SettingsTab.setup)
-            GeneralView(transcriber: controller.transcriber)
-                .tabItem { Label("General", systemImage: "gearshape") }
-                .tag(SettingsTab.general)
-            VocabularyView()
-                .tabItem { Label("Vocabulary", systemImage: "character.book.closed") }
-                .tag(SettingsTab.vocabulary)
-            StylesView()
-                .tabItem { Label("Styles", systemImage: "textformat") }
-                .tag(SettingsTab.styles)
-            HistoryView()
-                .tabItem { Label("History", systemImage: "clock") }
-                .tag(SettingsTab.history)
+        HStack(spacing: 0) {
+            Sidebar(controller: controller, router: router)
+                .frame(width: 208)
+            Divider()
+            ScrollView {
+                page
+                    .padding(.horizontal, 28)
+                    .padding(.top, 34)
+                    .padding(.bottom, 28)
+                    .frame(maxWidth: .infinity, alignment: .topLeading)
+            }
+            .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(width: 560, height: 500)
-        .padding(.top, 8)
+        .frame(width: 800, height: 580)
+        .tint(Brand.accent)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch router.tab {
+        case .home: HomePage(controller: controller)
+        case .shortcut: ShortcutPage(controller: controller)
+        case .speech: SpeechPage(transcriber: controller.transcriber)
+        case .writing: WritingPage()
+        case .vocabulary: VocabularyPage()
+        case .history: HistoryPage()
+        case .privacy: PrivacyPage()
+        }
     }
 }
 
-// MARK: - Setup
+// MARK: - Sidebar
 
-struct SetupView: View {
+private struct Sidebar: View {
     @ObservedObject var controller: DictationController
+    @ObservedObject var router: SettingsRouter
+    @ObservedObject var transcriber: Transcriber
+
+    init(controller: DictationController, router: SettingsRouter) {
+        self.controller = controller
+        self.router = router
+        self.transcriber = controller.transcriber
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 10) {
+                BoloMark(size: 32)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Bolo").font(.system(size: 15, weight: .bold, design: .rounded))
+                    HStack(spacing: 5) {
+                        StatusDot(ok: isReady)
+                        Text(statusText).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 38)
+            .padding(.bottom, 18)
+
+            VStack(spacing: 2) {
+                ForEach(SettingsTab.allCases) { tab in
+                    SidebarItem(tab: tab, selected: router.tab == tab) { router.tab = tab }
+                }
+            }
+            .padding(.horizontal, 10)
+
+            Spacer()
+
+            Text("Everything runs on this Mac")
+                .font(.system(size: 11))
+                .foregroundStyle(.secondary)
+                .padding(16)
+        }
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(VisualEffect(material: .sidebar))
+    }
+
+    private var isReady: Bool { Permissions.allGranted && transcriber.isReady && controller.hotkeyActive }
+
+    private var statusText: String {
+        if !Permissions.allGranted || !controller.hotkeyActive { return "Needs setup" }
+        if !transcriber.isReady { return transcriber.state.shortLabel }
+        return "Ready"
+    }
+}
+
+private struct SidebarItem: View {
+    let tab: SettingsTab
+    let selected: Bool
+    let action: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 10) {
+                Image(systemName: tab.symbol)
+                    .font(.system(size: 13, weight: .medium))
+                    .frame(width: 18)
+                    .foregroundStyle(selected ? Color.white : Color.secondary)
+                Text(tab.title)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? Color.white : Color.primary)
+                Spacer()
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 30)
+            .background(
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(selected ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(Color.primary.opacity(hovering ? 0.06 : 0)))
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+struct VisualEffect: NSViewRepresentable {
+    var material: NSVisualEffectView.Material
+
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let v = NSVisualEffectView()
+        v.material = material
+        v.blendingMode = .behindWindow
+        v.state = .followsWindowActiveState
+        return v
+    }
+
+    func updateNSView(_ nsView: NSVisualEffectView, context: Context) {
+        nsView.material = material
+    }
+}
+
+// MARK: - Home
+
+private struct HomePage: View {
+    @ObservedObject var controller: DictationController
+    @ObservedObject var transcriber: Transcriber
     @ObservedObject var settings = AppSettings.shared
     @State private var tick = 0
     private let timer = Timer.publish(every: 1, on: .main, in: .common).autoconnect()
 
+    init(controller: DictationController) {
+        self.controller = controller
+        self.transcriber = controller.transcriber
+    }
+
     var body: some View {
         let _ = tick
-        ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                Text("Welcome to Bolo").font(.title2.bold())
-                Text("Hold \(settings.hotkey.label), talk, let go. Your words appear wherever your cursor is. Everything runs on this Mac.")
-                    .foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 18) {
+            hero
 
-                PermissionRow(
-                    title: "Microphone",
-                    detail: "To hear you while you hold the key.",
-                    granted: Permissions.microphone == .authorized,
-                    action: {
-                        if Permissions.microphone == .notDetermined {
-                            Permissions.requestMicrophone { _ in tick += 1 }
-                        } else {
-                            Permissions.openSettings("Privacy_Microphone")
-                        }
-                    }
-                )
-                PermissionRow(
-                    title: "Input Monitoring",
-                    detail: "To notice when you hold the \(settings.hotkey.label) key.",
-                    granted: Permissions.inputMonitoring && controller.hotkeyActive,
-                    action: {
-                        Permissions.requestInputMonitoring()
-                        if !controller.startHotkey() { Permissions.openSettings("Privacy_ListenEvent") }
-                    }
-                )
-                PermissionRow(
-                    title: "Accessibility",
-                    detail: "To type the text into the app you're using.",
-                    granted: Permissions.accessibility,
-                    action: {
-                        Permissions.promptAccessibility()
-                        Permissions.openSettings("Privacy_Accessibility")
-                    }
-                )
+            if !Permissions.allGranted || !controller.hotkeyActive {
+                SetupCard(controller: controller, onChange: { tick += 1 })
+            }
 
-                if settings.hotkey == .fn {
-                    GroupBox {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Label("One more thing for the fn key", systemImage: "globe").font(.headline)
-                            Text("In System Settings → Keyboard, set “Press 🌐 key to” to “Do Nothing”, so macOS doesn't open the emoji picker or its own dictation when you hold fn.")
-                                .foregroundStyle(.secondary)
-                            Button("Open Keyboard Settings") {
-                                NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(4)
+            if settings.hotkey == .fn {
+                Card(title: "Stop fn from opening the emoji picker",
+                     subtitle: "In Keyboard settings, set “Press 🌐 key to” to “Do Nothing”.") {
+                    Button("Open Keyboard Settings") {
+                        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Keyboard-Settings.extension")!)
                     }
-                }
-
-                GroupBox {
-                    HStack {
-                        Image(systemName: controller.transcriber.isReady ? "checkmark.circle.fill" : "arrow.down.circle")
-                            .foregroundStyle(controller.transcriber.isReady ? Color.green : Color.secondary)
-                        VStack(alignment: .leading) {
-                            Text("Speech model").font(.headline)
-                            Text(controller.transcriber.state.label).foregroundStyle(.secondary)
-                        }
-                        Spacer()
-                    }
-                    .padding(4)
-                }
-
-                Text("After granting Input Monitoring or Accessibility, macOS sometimes needs Bolo to be restarted.")
-                    .font(.footnote).foregroundStyle(.secondary)
-
-                HStack {
-                    Button("Restart Bolo") { relaunch() }
-                    Spacer()
-                    Button("Done") {
-                        settings.hasCompletedOnboarding = true
-                        NSApp.keyWindow?.close()
-                    }
-                    .keyboardShortcut(.defaultAction)
                 }
             }
-            .padding(20)
+
+            Card(title: "Things to try") {
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)], spacing: 10) {
+                    TryTile(say: "Let's meet Tuesday… no wait, Wednesday", get: "Let's meet Wednesday.")
+                    TryTile(say: "First milk, second eggs, third bread", get: "1. Milk  2. Eggs  3. Bread")
+                    TryTile(say: "Sounds good, see you there, press enter", get: "Types it and sends ⏎")
+                    TryTile(say: "Hey team new line are we on question mark", get: "Hey team\nAre we on?")
+                }
+            }
         }
         .onReceive(timer) { _ in
-            if !controller.hotkeyActive, Permissions.inputMonitoring { controller.startHotkey() }
+            controller.refreshHotkey()
             tick += 1
         }
     }
 
-    private func relaunch() {
-        let path = Bundle.main.bundlePath
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.6; open \"\(path)\""]
-        try? task.run()
-        NSApp.terminate(nil)
+    private var hero: some View {
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .fill(Brand.inkGradient)
+            // Warm glow behind the wave, like the app icon.
+            Circle()
+                .fill(Brand.coral.opacity(0.45))
+                .frame(width: 220, height: 220)
+                .blur(radius: 60)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .offset(x: -10)
+            HStack(alignment: .center, spacing: 6) {
+                ForEach(0..<14, id: \.self) { i in
+                    Capsule().fill(Brand.gradient)
+                        .frame(width: 6, height: CGFloat([30, 52, 80, 58, 96, 70, 44, 64, 88, 50, 36, 60, 42, 26][i]))
+                        .opacity(0.85)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
+            .padding(.trailing, 28)
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Text("Hold").font(.system(size: 26, weight: .bold, design: .rounded))
+                    KeyCaps(hotkey: settings.hotkey, large: true)
+                        .environment(\.colorScheme, .dark)
+                    Text("and talk").font(.system(size: 26, weight: .bold, design: .rounded))
+                }
+                Text("Let go and your words appear wherever your cursor is.")
+                    .font(.system(size: 13.5))
+                    .opacity(0.85)
+                modelStatus
+            }
+            .foregroundStyle(.white)
+            .padding(24)
+        }
+        .frame(height: 168)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    @ViewBuilder private var modelStatus: some View {
+        switch transcriber.state {
+        case .downloading(let p):
+            VStack(alignment: .leading, spacing: 4) {
+                ProgressView(value: p).tint(Brand.coral).frame(width: 260)
+                Text("Downloading speech model… \(Int(p * 100))%").font(.system(size: 11.5)).opacity(0.85)
+            }
+        case .loading:
+            Label("Loading speech model…", systemImage: "hourglass").font(.system(size: 12, weight: .medium)).opacity(0.9)
+        case .ready:
+            Label("Speech model ready", systemImage: "checkmark.circle.fill").font(.system(size: 12, weight: .medium)).opacity(0.9)
+        case .failed(let message):
+            Label(message, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .medium)).lineLimit(1)
+        case .idle:
+            EmptyView()
+        }
     }
 }
 
-struct PermissionRow: View {
+private struct TryTile: View {
+    let say: String
+    let get: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Label {
+                Text("“\(say)”").font(.system(size: 12.5, weight: .medium))
+            } icon: {
+                Image(systemName: "mic.fill").foregroundStyle(Brand.accent)
+            }
+            Text(get)
+                .font(.system(size: 12, design: .rounded))
+                .foregroundStyle(.secondary)
+                .padding(.leading, 22)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, minHeight: 74, alignment: .topLeading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.04)))
+    }
+}
+
+private struct SetupCard: View {
+    @ObservedObject var controller: DictationController
+    let onChange: () -> Void
+
+    var body: some View {
+        Card(title: "Finish setting up", subtitle: "Bolo needs three permissions. Nothing leaves your Mac.") {
+            VStack(spacing: 10) {
+                PermissionRow(
+                    symbol: "mic.fill", title: "Microphone", detail: "To hear you while you hold the key.",
+                    granted: Permissions.microphone == .authorized
+                ) {
+                    if Permissions.microphone == .notDetermined {
+                        Permissions.requestMicrophone { _ in onChange() }
+                    } else {
+                        Permissions.openSettings("Privacy_Microphone")
+                    }
+                }
+                PermissionRow(
+                    symbol: "keyboard", title: "Input Monitoring", detail: "To notice when you hold your talk key.",
+                    granted: Permissions.inputMonitoring && controller.hotkeyActive
+                ) {
+                    Permissions.requestInputMonitoring()
+                    if !controller.startHotkey() { Permissions.openSettings("Privacy_ListenEvent") }
+                }
+                PermissionRow(
+                    symbol: "accessibility", title: "Accessibility", detail: "To type the text into the app you're using.",
+                    granted: Permissions.accessibility
+                ) {
+                    Permissions.promptAccessibility()
+                    Permissions.openSettings("Privacy_Accessibility")
+                }
+                HStack {
+                    Text("Just granted something? macOS sometimes needs Bolo to restart.")
+                        .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Restart Bolo") { AppRelauncher.relaunch() }
+                }
+                .padding(.top, 4)
+            }
+        }
+    }
+}
+
+private struct PermissionRow: View {
+    let symbol: String
     let title: String
     let detail: String
     let granted: Bool
@@ -152,25 +358,209 @@ struct PermissionRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: granted ? "checkmark.circle.fill" : "circle")
-                .font(.title2)
-                .foregroundStyle(granted ? Color.green : Color.secondary)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.headline)
-                Text(detail).foregroundStyle(.secondary)
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(granted ? Color.green : Brand.accent)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill((granted ? Color.green : Brand.accent).opacity(0.13)))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13, weight: .medium))
+                Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
             Spacer()
-            if !granted { Button("Grant…", action: action) }
+            if granted {
+                Label("Allowed", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.green)
+            } else {
+                Button("Allow…", action: action).buttonStyle(.borderedProminent)
+            }
         }
     }
 }
 
-// MARK: - General
+enum AppRelauncher {
+    static func relaunch() {
+        let path = Bundle.main.bundlePath
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/open")
+        task.arguments = ["-n", path]
+        // Give this instance a moment to quit before the new one starts.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+            try? task.run()
+            NSApp.terminate(nil)
+        }
+    }
+}
 
-struct GeneralView: View {
+// MARK: - Talk key
+
+private struct ShortcutPage: View {
+    @ObservedObject var controller: DictationController
     @ObservedObject var settings = AppSettings.shared
-    @ObservedObject var transcriber: Transcriber
     @State private var launchAtLogin = LaunchAtLogin.isEnabled
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            PageHeader(title: "Talk Key", subtitle: "Hold it to talk, let go to type. Any key or key combination works.")
+
+            Card {
+                HotkeyRecorder(controller: controller)
+            }
+
+            Card(title: "Quick picks") {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 128), spacing: 8)], spacing: 8) {
+                    ForEach(Hotkey.presets, id: \.self) { key in
+                        Button {
+                            settings.hotkey = key
+                        } label: {
+                            Text(key.displayName)
+                                .font(.system(size: 12, weight: settings.hotkey == key ? .semibold : .regular))
+                                .frame(maxWidth: .infinity)
+                                .padding(.vertical, 7)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                        .fill(settings.hotkey == key ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(Color.primary.opacity(0.05)))
+                                )
+                                .foregroundStyle(settings.hotkey == key ? Color.white : Color.primary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+            }
+
+            if controller.hotkeyNeedsAccessibility {
+                Card(title: "One more permission for this key",
+                     subtitle: "So \(settings.hotkey.displayName) doesn't also type into your app, Bolo needs Accessibility.") {
+                    Button("Allow Accessibility…") {
+                        Permissions.promptAccessibility()
+                        Permissions.openSettings("Privacy_Accessibility")
+                    }
+                }
+            }
+
+            Card {
+                SettingRow(title: "Play start and stop sounds") {
+                    Toggle("", isOn: $settings.playSounds).labelsHidden().toggleStyle(.switch)
+                }
+                Divider()
+                SettingRow(title: "Open Bolo at login") {
+                    Toggle("", isOn: $launchAtLogin).labelsHidden().toggleStyle(.switch)
+                        .onChange(of: launchAtLogin) { _, on in LaunchAtLogin.set(on) }
+                }
+            }
+        }
+    }
+}
+
+/// Click "Change", press the key or combination you want.
+private struct HotkeyRecorder: View {
+    @ObservedObject var controller: DictationController
+    @ObservedObject var settings = AppSettings.shared
+    @State private var recording = false
+    @State private var message: String?
+    @State private var monitor: Any?
+    @State private var pendingModifier: Int64?
+
+    var body: some View {
+        HStack(spacing: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Your talk key").font(.system(size: 12)).foregroundStyle(.secondary)
+                if recording {
+                    HStack(spacing: 8) {
+                        RecordingDot()
+                        Text("Press any key or combination…")
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                    }
+                    .frame(height: 32)
+                } else {
+                    KeyCaps(hotkey: settings.hotkey, large: true)
+                }
+                Text(message ?? (recording ? "Esc to cancel." : settings.hotkey.displayName))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(message == nil ? Color.secondary : Color.orange)
+            }
+            Spacer()
+            if recording {
+                Button("Cancel") { stop() }
+            } else {
+                Button("Change…") { start() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+            }
+        }
+        .onDisappear { stop() }
+    }
+
+    private func start() {
+        message = nil
+        pendingModifier = nil
+        recording = true
+        controller.pauseHotkey(true)
+        monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged]) { event in
+            handle(event) ? nil : event
+        }
+    }
+
+    private func stop() {
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        recording = false
+        pendingModifier = nil
+        controller.pauseHotkey(false)
+    }
+
+    /// Returns true when the event was used.
+    private func handle(_ event: NSEvent) -> Bool {
+        let code = Int64(event.keyCode)
+        switch event.type {
+        case .flagsChanged:
+            guard let mod = KeyNames.modifierKeys[code] else { return true }
+            let pressed = UInt64(event.modifierFlags.rawValue) & mod.mask != 0
+            if pressed {
+                pendingModifier = code
+            } else if pendingModifier == code {
+                // Pressed and released a modifier on its own: that's the key.
+                save(Hotkey(keyCode: code))
+            }
+            return true
+        case .keyDown:
+            let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
+            if code == 53, flags.isEmpty { stop(); return true }  // Esc
+            let key = Hotkey(keyCode: code, modifiers: UInt64(flags.rawValue))
+            if key.blocksTyping {
+                message = "\(key.displayName) types text. Add a modifier like ⌃ or ⌥, or pick an F-key."
+                pendingModifier = nil
+                return true
+            }
+            save(key)
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func save(_ key: Hotkey) {
+        settings.hotkey = key
+        message = nil
+        stop()
+    }
+}
+
+private struct RecordingDot: View {
+    @State private var on = false
+    var body: some View {
+        Circle().fill(Color.red).frame(width: 9, height: 9)
+            .opacity(on ? 1 : 0.3)
+            .onAppear { withAnimation(.easeInOut(duration: 0.6).repeatForever()) { on = true } }
+    }
+}
+
+// MARK: - Speech
+
+private struct SpeechPage: View {
+    @ObservedObject var transcriber: Transcriber
+    @ObservedObject var settings = AppSettings.shared
 
     static let languages: [(String, String)] = [
         ("en", "English"), ("auto", "Detect automatically"), ("es", "Spanish"), ("fr", "French"), ("de", "German"),
@@ -179,146 +569,150 @@ struct GeneralView: View {
     ]
 
     var body: some View {
-        Form {
-            Section {
-                Picker("Hold to talk", selection: $settings.hotkey) {
-                    ForEach(HotkeyChoice.allCases) { Text($0.label).tag($0) }
+        VStack(alignment: .leading, spacing: 18) {
+            PageHeader(title: "Speech", subtitle: "Whisper runs on your Mac's Neural Engine. Pick speed or accuracy.")
+
+            Card(title: "Model", subtitle: transcriber.state.label) {
+                VStack(spacing: 8) {
+                    ForEach(WhisperModelOption.all) { option in
+                        ModelOptionRow(option: option, selected: settings.model == option.id) {
+                            settings.model = option.id
+                        }
+                    }
                 }
-                Toggle("Play start and stop sounds", isOn: $settings.playSounds)
-                Toggle("Launch at login", isOn: $launchAtLogin)
-                    .onChange(of: launchAtLogin) { _, on in LaunchAtLogin.set(on) }
+                if case .downloading(let p) = transcriber.state {
+                    ProgressView(value: p)
+                }
             }
-            Section("Speech model") {
-                Picker("Model", selection: $settings.model) {
-                    ForEach(WhisperModelOption.all) { Text($0.name).tag($0.id) }
-                }
-                if let option = WhisperModelOption.all.first(where: { $0.id == settings.model }) {
-                    Text(option.detail).font(.footnote).foregroundStyle(.secondary)
-                }
-                Picker("Language", selection: $settings.language) {
-                    ForEach(Self.languages, id: \.0) { Text($0.1).tag($0.0) }
+
+            Card {
+                SettingRow(title: "Language", detail: "English is fastest. Other languages need the Best model.") {
+                    Picker("", selection: $settings.language) {
+                        ForEach(Self.languages, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                    .labelsHidden()
+                    .frame(width: 190)
                 }
                 if settings.language != "en", settings.model.hasSuffix(".en") {
-                    Text("English-only models can't do other languages. Pick the Best model.")
-                        .font(.footnote).foregroundStyle(.orange)
-                }
-                LabeledContent("Status", value: transcriber.state.label)
-            }
-            Section("Cleanup") {
-                Toggle("Turn “first, second, third” into lists", isOn: $settings.formatLists)
-                Toggle("Treat “send it” at the end like “press enter”", isOn: $settings.sendPhraseIsEnter)
-                Toggle("Learn names when I fix them", isOn: $settings.learnFromEdits)
-                Toggle("Polish with Apple Intelligence (on-device)", isOn: $settings.polishWithAppleIntelligence)
-                if settings.polishWithAppleIntelligence, !Polisher.isAvailable {
-                    Text(Polisher.unavailableReason + " Bolo uses its built-in rules instead.")
-                        .font(.footnote).foregroundStyle(.secondary)
+                    Label("English-only models can't do other languages. Pick Best above.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.system(size: 11.5)).foregroundStyle(.orange)
                 }
             }
         }
-        .formStyle(.grouped)
     }
 }
 
-// MARK: - Vocabulary
-
-struct VocabularyView: View {
-    @ObservedObject var store = VocabularyStore.shared
-    @State private var newTerm = ""
-    @State private var heard = ""
-    @State private var written = ""
+private struct ModelOptionRow: View {
+    let option: WhisperModelOption
+    let selected: Bool
+    let action: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Names and words Bolo should spell your way. They're also used to prime Whisper, so it hears them right.")
-                .foregroundStyle(.secondary)
-            HStack {
-                TextField("Add a name or term, e.g. Dayoung", text: $newTerm)
-                    .onSubmit(addTerm)
-                Button("Add", action: addTerm).disabled(newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
-            }
-            List {
-                Section("Words (\(store.vocabulary.terms.count))") {
-                    ForEach(store.vocabulary.terms.reversed(), id: \.self) { term in
-                        HStack {
-                            Text(term)
-                            Spacer()
-                            Button { store.remove(term) } label: { Image(systemName: "minus.circle") }
-                                .buttonStyle(.borderless)
-                        }
-                    }
+        Button(action: action) {
+            HStack(spacing: 12) {
+                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
+                    .font(.system(size: 16))
+                    .foregroundStyle(selected ? Brand.accent : Color.secondary)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(option.name).font(.system(size: 13, weight: .medium))
+                    Text(option.detail).font(.system(size: 11.5)).foregroundStyle(.secondary)
                 }
-                Section("Fixes (heard → written)") {
-                    ForEach(store.vocabulary.replacements.sorted(by: { $0.key < $1.key }), id: \.key) { pair in
-                        HStack {
-                            Text(pair.key).foregroundStyle(.secondary)
-                            Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                            Text(pair.value)
-                            Spacer()
-                            Button { store.removeReplacement(pair.key) } label: { Image(systemName: "minus.circle") }
-                                .buttonStyle(.borderless)
-                        }
-                    }
-                    HStack {
-                        TextField("heard", text: $heard)
-                        Image(systemName: "arrow.right").foregroundStyle(.secondary)
-                        TextField("written", text: $written)
-                        Button("Add") {
-                            store.addReplacement(heard: heard, written: written)
-                            heard = ""; written = ""
-                        }
-                        .disabled(heard.isEmpty || written.isEmpty)
-                    }
-                }
+                Spacer()
             }
+            .padding(10)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(selected ? Brand.accent.opacity(0.10) : Color.primary.opacity(0.03))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .strokeBorder(selected ? Brand.accent.opacity(0.5) : Color.clear, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
         }
-        .padding(16)
-    }
-
-    private func addTerm() {
-        store.add(newTerm)
-        newTerm = ""
+        .buttonStyle(.plain)
     }
 }
 
-// MARK: - Styles
+// MARK: - Writing
 
-struct StylesView: View {
+private struct WritingPage: View {
     @ObservedObject var settings = AppSettings.shared
 
     var body: some View {
-        Form {
-            Section {
-                Text("Bolo adapts to the app you're in: casual in chats, proper in email, plain in code editors. Browsers are matched by tab title (Gmail, Slack, WhatsApp…).")
-                    .foregroundStyle(.secondary)
-                Toggle("In chats, start messages lowercase", isOn: $settings.casualLowercase)
-            }
-            Section("Your overrides") {
-                if settings.styleOverrides.isEmpty {
-                    Text("None yet. Add the app you're using below.").foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 18) {
+            PageHeader(title: "Writing", subtitle: "How Bolo tidies what you say before typing it.")
+
+            Card {
+                SettingRow(title: "Make lists", detail: "“First…, second…, third…” becomes a numbered list.") {
+                    Toggle("", isOn: $settings.formatLists).labelsHidden().toggleStyle(.switch)
                 }
-                ForEach(settings.styleOverrides.keys.sorted(), id: \.self) { bundleID in
-                    HStack {
-                        Text(appName(bundleID))
-                        Spacer()
-                        Picker("", selection: Binding(
-                            get: { settings.styleOverrides[bundleID] ?? .standard },
-                            set: { settings.styleOverrides[bundleID] = $0 }
-                        )) {
-                            ForEach(WritingStyle.allCases) { Text($0.label).tag($0) }
-                        }
-                        .frame(width: 130)
-                        Button { settings.styleOverrides[bundleID] = nil } label: { Image(systemName: "minus.circle") }
-                            .buttonStyle(.borderless)
-                    }
+                Divider()
+                SettingRow(title: "“Send it” presses Enter", detail: "“Press enter” at the end always does.") {
+                    Toggle("", isOn: $settings.sendPhraseIsEnter).labelsHidden().toggleStyle(.switch)
                 }
-                Menu("Add an open app…") {
-                    ForEach(runningApps(), id: \.0) { app in
-                        Button(app.1) { settings.styleOverrides[app.0] = .standard }
-                    }
+                Divider()
+                SettingRow(title: "Learn names when I fix them", detail: "Fix a misspelled name right after Bolo types it, and it remembers.") {
+                    Toggle("", isOn: $settings.learnFromEdits).labelsHidden().toggleStyle(.switch)
+                }
+                Divider()
+                SettingRow(title: "Start chat messages lowercase", detail: "In Slack, Messages, WhatsApp and similar.") {
+                    Toggle("", isOn: $settings.casualLowercase).labelsHidden().toggleStyle(.switch)
+                }
+                Divider()
+                SettingRow(title: "Polish with Apple Intelligence",
+                           detail: Polisher.isAvailable ? "An extra on-device pass for smoother grammar."
+                               : Polisher.unavailableReason + " Bolo uses its built-in rules instead.") {
+                    Toggle("", isOn: $settings.polishWithAppleIntelligence).labelsHidden().toggleStyle(.switch)
                 }
             }
+
+            StylesCard()
         }
-        .formStyle(.grouped)
+    }
+}
+
+private struct StylesCard: View {
+    @ObservedObject var settings = AppSettings.shared
+
+    var body: some View {
+        Card(title: "Style per app",
+             subtitle: "Casual in chats, formal in email, plain in code editors. Browsers are matched by tab title. Override any app here.") {
+            HStack(spacing: 8) {
+                ForEach(WritingStyle.allCases) { style in
+                    StyleBadge(style: style)
+                }
+            }
+            if !settings.styleOverrides.isEmpty {
+                VStack(spacing: 6) {
+                    ForEach(settings.styleOverrides.keys.sorted(), id: \.self) { bundleID in
+                        HStack {
+                            AppIconView(bundleID: bundleID)
+                            Text(appName(bundleID)).font(.system(size: 13))
+                            Spacer()
+                            Picker("", selection: Binding(
+                                get: { settings.styleOverrides[bundleID] ?? .standard },
+                                set: { settings.styleOverrides[bundleID] = $0 }
+                            )) {
+                                ForEach(WritingStyle.allCases) { Text($0.label).tag($0) }
+                            }
+                            .labelsHidden()
+                            .frame(width: 130)
+                            Button { settings.styleOverrides[bundleID] = nil } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                }
+            }
+            Menu("Add an app…") {
+                ForEach(runningApps(), id: \.0) { app in
+                    Button(app.1) { settings.styleOverrides[app.0] = .standard }
+                }
+            }
+            .fixedSize()
+        }
     }
 
     private func runningApps() -> [(String, String)] {
@@ -337,28 +731,229 @@ struct StylesView: View {
     }
 }
 
+private struct StyleBadge: View {
+    let style: WritingStyle
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(style.label).font(.system(size: 12, weight: .semibold))
+            Text(example).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
+    }
+
+    private var example: String {
+        switch style {
+        case .casual: return "sounds good see you then"
+        case .standard: return "Sounds good, see you then."
+        case .formal: return "Hi Ena,\u{2028}…Best, Haider"
+        case .code: return "rename fetchUsers"
+        }
+    }
+}
+
+private struct AppIconView: View {
+    let bundleID: String
+    var body: some View {
+        if let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            Image(nsImage: NSWorkspace.shared.icon(forFile: url.path)).resizable().frame(width: 20, height: 20)
+        } else {
+            Image(systemName: "app").frame(width: 20, height: 20)
+        }
+    }
+}
+
+// MARK: - Vocabulary
+
+private struct VocabularyPage: View {
+    @ObservedObject var store = VocabularyStore.shared
+    @State private var newTerm = ""
+    @State private var heard = ""
+    @State private var written = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            PageHeader(title: "Vocabulary", subtitle: "Names and words Bolo should spell your way. They also help Whisper hear them right.")
+
+            Card(title: "Your words") {
+                HStack {
+                    TextField("Add a name or term, e.g. Dayoung", text: $newTerm)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(addTerm)
+                    Button("Add", action: addTerm)
+                        .buttonStyle(.borderedProminent)
+                        .disabled(newTerm.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                if store.vocabulary.terms.isEmpty {
+                    Text("No words yet. Add the names you say most.").font(.system(size: 12)).foregroundStyle(.secondary)
+                } else {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 8)], alignment: .leading, spacing: 8) {
+                        ForEach(store.vocabulary.terms.reversed(), id: \.self) { term in
+                            TermChip(term: term) { store.remove(term) }
+                        }
+                    }
+                }
+            }
+
+            Card(title: "Fixes", subtitle: "When Bolo hears the left, it types the right. Learned automatically when you correct a name.") {
+                ForEach(store.vocabulary.replacements.sorted(by: { $0.key < $1.key }), id: \.key) { pair in
+                    HStack(spacing: 8) {
+                        Text(pair.key).font(.system(size: 13)).foregroundStyle(.secondary)
+                        Image(systemName: "arrow.right").font(.system(size: 11)).foregroundStyle(.tertiary)
+                        Text(pair.value).font(.system(size: 13, weight: .medium))
+                        Spacer()
+                        Button { store.removeReplacement(pair.key) } label: {
+                            Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                HStack {
+                    TextField("Heard", text: $heard).textFieldStyle(.roundedBorder)
+                    Image(systemName: "arrow.right").foregroundStyle(.secondary)
+                    TextField("Written", text: $written).textFieldStyle(.roundedBorder)
+                    Button("Add") {
+                        store.addReplacement(heard: heard, written: written)
+                        heard = ""; written = ""
+                    }
+                    .disabled(heard.isEmpty || written.isEmpty)
+                }
+            }
+        }
+    }
+
+    private func addTerm() {
+        store.add(newTerm)
+        newTerm = ""
+    }
+}
+
+private struct TermChip: View {
+    let term: String
+    let onRemove: () -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(term).font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+            Spacer(minLength: 0)
+            Button(action: onRemove) {
+                Image(systemName: "xmark").font(.system(size: 9, weight: .bold))
+            }
+            .buttonStyle(.plain)
+            .opacity(hovering ? 1 : 0.4)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(Capsule().fill(Brand.accent.opacity(0.12)))
+        .overlay(Capsule().strokeBorder(Brand.accent.opacity(0.3), lineWidth: 1))
+        .onHover { hovering = $0 }
+    }
+}
+
 // MARK: - History
 
-struct HistoryView: View {
+private struct HistoryPage: View {
     @ObservedObject var history = History.shared
 
     var body: some View {
-        VStack(alignment: .leading) {
-            HStack {
-                Text("Your last 20 dictations. Kept in memory only; gone when Bolo quits.")
-                    .foregroundStyle(.secondary)
-                Spacer()
+        VStack(alignment: .leading, spacing: 18) {
+            HStack(alignment: .bottom) {
+                PageHeader(title: "History", subtitle: "Your last 20 dictations. Kept in memory only, gone when Bolo quits.")
                 Button("Clear") { history.clear() }.disabled(history.entries.isEmpty)
             }
-            List(history.entries) { entry in
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(entry.text).textSelection(.enabled)
-                    Text("\(entry.app ?? "Unknown app") · \(entry.style.label) · \(entry.date.formatted(date: .omitted, time: .shortened))")
-                        .font(.caption).foregroundStyle(.secondary)
+            if history.entries.isEmpty {
+                Card {
+                    HStack(spacing: 10) {
+                        Image(systemName: "waveform").foregroundStyle(Brand.accent)
+                        Text("Nothing yet. Hold your talk key and say something.").foregroundStyle(.secondary)
+                    }
                 }
-                .padding(.vertical, 2)
+            }
+            ForEach(history.entries) { entry in
+                HistoryRow(entry: entry)
             }
         }
-        .padding(16)
+    }
+}
+
+private struct HistoryRow: View {
+    let entry: History.Entry
+    @State private var copied = false
+
+    var body: some View {
+        Card {
+            HStack(alignment: .top) {
+                Text(entry.text).font(.system(size: 13)).textSelection(.enabled)
+                Spacer()
+                Button {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(entry.text, forType: .string)
+                    copied = true
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
+                } label: {
+                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                }
+                .buttonStyle(.borderless)
+                .help("Copy")
+            }
+            Text("\(entry.app ?? "Unknown app") · \(entry.style.label) · \(entry.date.formatted(date: .omitted, time: .shortened))")
+                .font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+    }
+}
+
+// MARK: - Privacy
+
+private struct PrivacyPage: View {
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            PageHeader(title: "Privacy", subtitle: "Bolo is built to work entirely on your Mac.")
+
+            Card {
+                PrivacyPoint(symbol: "mic", title: "Audio stays here",
+                             text: "Recorded only while you hold your talk key, transcribed on this Mac, then discarded. Never saved, never uploaded.")
+                PrivacyPoint(symbol: "network.slash", title: "No servers, no account",
+                             text: "Bolo has no analytics and nothing to log in to. Its only internet use is downloading the open-source speech model from huggingface.co, once. After that it works offline.")
+                PrivacyPoint(symbol: "keyboard", title: "Keys are checked, not recorded",
+                             text: "Bolo looks at each key press only to see if it's your talk key. It doesn't store or send what you type.")
+                PrivacyPoint(symbol: "text.cursor", title: "Learning names",
+                             text: "After typing, Bolo peeks at that same text box for up to 45 seconds to see if you fixed a name. Only the corrected word is kept. Turn this off in Writing.")
+                PrivacyPoint(symbol: "doc.on.clipboard", title: "Clipboard",
+                             text: "Bolo pastes through the clipboard and puts your previous clipboard back right after.")
+            }
+
+            Card(title: "Your data on disk") {
+                HStack {
+                    Text("Your vocabulary and the speech model are in Application Support › Bolo.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.support]) }
+                }
+            }
+        }
+    }
+}
+
+private struct PrivacyPoint: View {
+    let symbol: String
+    let title: String
+    let text: String
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: symbol)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Brand.accent)
+                .frame(width: 28, height: 28)
+                .background(Circle().fill(Brand.accent.opacity(0.12)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Text(text).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            }
+        }
     }
 }

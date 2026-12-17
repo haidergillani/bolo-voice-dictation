@@ -22,6 +22,17 @@ final class Transcriber: ObservableObject {
             case .failed(let msg): return "Model error: \(msg)"
             }
         }
+
+        /// Compact form for tight spaces like the sidebar.
+        var shortLabel: String {
+            switch self {
+            case .idle: return "Model not loaded"
+            case .downloading(let p): return "Downloading \(Int(p * 100))%"
+            case .loading: return "Loading model…"
+            case .ready: return "Ready"
+            case .failed: return "Model error"
+            }
+        }
     }
 
     enum TranscriberError: LocalizedError {
@@ -69,6 +80,8 @@ final class Transcriber: ObservableObject {
             state = .loading
             let config = WhisperKitConfig(
                 modelFolder: folder.path,
+                // Keep the tokenizer next to the model, not in ~/Documents (WhisperKit's default).
+                tokenizerFolder: AppPaths.models,
                 verbose: false,
                 logLevel: .error,
                 prewarm: true,

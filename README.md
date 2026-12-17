@@ -42,7 +42,9 @@ Bolo lives in the menu bar (the waveform icon). On first launch it walks you thr
 1. **Microphone**: to hear you while you hold the key.
 2. **Input Monitoring**: to notice the fn key.
 3. **Accessibility**: to type the text into the app you're using.
-4. **fn key setting**: in System Settings → Keyboard, set **"Press 🌐 key to"** to **"Do Nothing"**, so macOS doesn't open the emoji picker when you hold fn. (Or pick Right Option / Right Command as your key in Settings.)
+4. **fn key setting**: in System Settings → Keyboard, set **"Press 🌐 key to"** to **"Do Nothing"**, so macOS doesn't open the emoji picker when you hold fn. (Or choose a different talk key, below.)
+
+**Choose any talk key.** In Settings → Talk Key, click **Record** and press the key you want: a single modifier like Left Control or Left Option, a key like F5, or a combo like ⌃⌥Space. Quick picks for fn and each left/right modifier are there too. With Accessibility allowed, a normal key used as the talk key doesn't also type into your app.
 
 It then downloads the speech model once (~630 MB for the default; smaller ones are in Settings). After that it works offline.
 
@@ -65,7 +67,7 @@ It then downloads the speech model once (~630 MB for the default; smaller ones a
 - **Code**: VS Code, Cursor, Xcode, Zed, JetBrains, Terminal, iTerm, Ghostty… Cleaned up, nothing added.
 - **Standard**: everything else.
 
-You can override any app in Settings → Styles.
+You can override any app in Settings → Writing.
 
 **Vocabulary.** Add names and terms in Settings → Vocabulary. They prime Whisper (so it hears them right) and fix near-misses afterwards ("Enna" → "Ena", "day young" → "Dayoung"). If you correct a name right after Bolo types it, Bolo notices and learns the fix. It only reads the field it just typed into, only for a short while, and only keeps the corrected word.
 
@@ -77,7 +79,10 @@ You can override any app in Settings → Styles.
 
 - Audio is recorded only while you hold the key, transcribed on-device, and thrown away.
 - No account, no analytics, no network calls except the one-time model download from Hugging Face.
-- Your vocabulary is a JSON file at `~/Library/Application Support/Bolo/vocabulary.json`.
+- Everything Bolo stores is in `~/Library/Application Support/Bolo/`: the speech model and your vocabulary (`vocabulary.json`).
+- The keyboard listener only compares key codes against your talk key; it never records what you type.
+- To paste, Bolo puts the text on the clipboard for a moment and then restores what was there.
+- The source is short and readable, and the release zip is built by GitHub Actions from this repo, so you can check what you run.
 
 ## How it works
 

@@ -29,9 +29,11 @@ final class DictationController: ObservableObject {
     private let minimumHold: TimeInterval = 0.25
 
     var hotkeyActive: Bool { hotkey.isRunning }
+    /// True when a normal (non-modifier) talk key can't be blocked from typing, for lack of Accessibility.
+    var hotkeyNeedsAccessibility: Bool { !settings.hotkey.isModifierOnly && hotkey.isRunning && !hotkey.canBlock }
 
     func start() {
-        hotkey.choice = settings.hotkey
+        hotkey.hotkey = settings.hotkey
         hotkey.onPress = { [weak self] in self?.beginRecording() }
         hotkey.onRelease = { [weak self] in self?.finishRecording() }
         hotkey.onCancel = { [weak self] in self?.cancelRecording() }
@@ -41,10 +43,13 @@ final class DictationController: ObservableObject {
         watcher.onLearn = { [weak self] corrections in
             self?.vocabulary.learn(corrections)
             let names = corrections.map(\.to).joined(separator: ", ")
-            self?.overlay.flash("Learned \(names)")
+            self?.overlay.notice("Learned “\(names)”", symbol: "sparkles")
         }
 
-        settings.$hotkey.dropFirst().sink { [weak self] choice in self?.hotkey.choice = choice }.store(in: &cancellables)
+        settings.$hotkey.dropFirst().sink { [weak self] key in
+            self?.hotkey.hotkey = key
+            self?.objectWillChange.send()
+        }.store(in: &cancellables)
         settings.$model.dropFirst().removeDuplicates().sink { [weak self] model in
             self?.transcriber.load(model: model)
         }.store(in: &cancellables)
@@ -60,13 +65,29 @@ final class DictationController: ObservableObject {
         return ok
     }
 
+    /// Called periodically from Settings: start the key listener once permitted, and upgrade it
+    /// to one that can swallow normal keys once Accessibility is granted.
+    func refreshHotkey() {
+        if !hotkey.isRunning {
+            if Permissions.inputMonitoring || Permissions.accessibility { startHotkey() }
+        } else if !hotkey.canBlock, Permissions.accessibility {
+            hotkey.restart()
+            objectWillChange.send()
+        }
+    }
+
+    /// While you record a new talk key in Settings, don't start dictating.
+    func pauseHotkey(_ paused: Bool) {
+        hotkey.isPaused = paused
+    }
+
     // MARK: - Recording
 
     private func beginRecording() {
         guard phase == .idle else { return }
         guard Permissions.microphone == .authorized else {
             Permissions.requestMicrophone { _ in }
-            overlay.flash("Bolo needs microphone access")
+            overlay.notice("Bolo needs microphone access", symbol: "mic.slash", warning: true)
             return
         }
         watcher.flush()
@@ -74,12 +95,12 @@ final class DictationController: ObservableObject {
         do {
             try recorder.start()
         } catch {
-            overlay.flash(error.localizedDescription)
+            overlay.notice(error.localizedDescription, symbol: "mic.slash", warning: true)
             return
         }
         recordingStarted = Date()
         phase = .recording
-        overlay.show(.listening)
+        overlay.showListening()
         if settings.playSounds { NSSound(named: NSSound.Name("Tink"))?.play() }
     }
 
@@ -102,11 +123,11 @@ final class DictationController: ObservableObject {
         if settings.playSounds { NSSound(named: NSSound.Name("Pop"))?.play() }
         guard !AudioRecorder.isSilent(samples) else {
             phase = .idle
-            overlay.flash("Didn't catch that")
+            overlay.notice("Didn't catch that", symbol: "ear.trianglebadge.exclamationmark")
             return
         }
         phase = .processing
-        overlay.show(.thinking)
+        overlay.showTranscribing()
         let context = self.context
         job = Task { [weak self] in
             await self?.process(samples: samples, context: context)
@@ -118,13 +139,13 @@ final class DictationController: ObservableObject {
     private func process(samples: [Float], context: AppContext) async {
         defer { phase = .idle }
         if !transcriber.isReady {
-            overlay.show(.message("Loading speech model…"))
+            overlay.notice("Loading speech model…", symbol: "arrow.down.circle", seconds: 60)
             await transcriber.waitUntilReady()
             guard transcriber.isReady else {
-                overlay.flash("Speech model isn't ready: see Settings")
+                overlay.notice("Speech model isn't ready. Open Bolo Settings.", symbol: "exclamationmark.triangle", warning: true)
                 return
             }
-            overlay.show(.thinking)
+            overlay.showTranscribing()
         }
 
         let vocab = vocabulary.vocabulary
@@ -134,12 +155,12 @@ final class DictationController: ObservableObject {
             raw = try await transcriber.transcribe(samples, prompt: vocab.whisperPrompt(), language: language)
         } catch {
             lastError = error.localizedDescription
-            overlay.flash("Transcription failed")
+            overlay.notice("Transcription failed", symbol: "exclamationmark.triangle", warning: true)
             return
         }
 
         guard !DictationPipeline.isLikelyHallucination(raw) || samples.count > Int(AudioRecorder.sampleRate * 3) else {
-            overlay.flash("Didn't catch that")
+            overlay.notice("Didn't catch that", symbol: "ear.trianglebadge.exclamationmark")
             return
         }
 
@@ -153,11 +174,12 @@ final class DictationController: ObservableObject {
         }
 
         guard !result.text.isEmpty || result.pressEnter else {
-            overlay.flash("Didn't catch that")
+            overlay.notice("Didn't catch that", symbol: "ear.trianglebadge.exclamationmark")
             return
         }
 
-        overlay.hide()
+        let words = result.text.split(whereSeparator: \.isWhitespace).count
+        overlay.showDone(words: words, sent: result.pressEnter)
         // If you switched apps while Bolo was thinking, still type into what's focused now.
         if result.text.isEmpty {
             TextInserter.pressReturn()

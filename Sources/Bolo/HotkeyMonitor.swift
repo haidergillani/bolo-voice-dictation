@@ -1,23 +1,35 @@
 import AppKit
 import CoreGraphics
 
-/// Watches one modifier key system-wide: press to start, release to stop.
+/// Watches your talk key system-wide: press to start, release to stop.
 ///
-/// Uses a listen-only CGEvent tap, which needs Input Monitoring (or Accessibility)
-/// permission. Pressing any other key while holding it cancels, so shortcuts like
-/// fn+F or ⌘→ still work normally.
+/// It only compares each key event's key code against your chosen key. It never
+/// records, stores or sends what you type.
+///
+/// - A modifier key on its own (fn, Left Option…) is watched and never blocked, so
+///   it keeps working normally. Pressing another key while holding it cancels the
+///   dictation, so shortcuts like ⌥← still work.
+/// - A normal key (F5, ⌃Space…) is swallowed while it's your talk key, so it doesn't
+///   also type into the app. That needs Accessibility permission.
 final class HotkeyMonitor {
     var onPress: (@MainActor () -> Void)?
     var onRelease: (@MainActor () -> Void)?
     var onCancel: (@MainActor () -> Void)?
 
-    var choice: HotkeyChoice = .fn {
+    var hotkey: Hotkey = .fn {
         didSet { isDown = false }
+    }
+    /// While you're recording a new key in Settings.
+    var isPaused = false {
+        didSet { if isPaused { isDown = false } }
     }
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
     private(set) var isDown = false
+    /// Whether the tap can swallow keys (needs Accessibility) or only listen.
+    private(set) var canBlock = false
+    private let ownPID = Int64(getpid())
 
     var isRunning: Bool { tap != nil }
 
@@ -26,23 +38,28 @@ final class HotkeyMonitor {
         if tap != nil { return true }
         let mask = (CGEventMask(1) << CGEventType.flagsChanged.rawValue)
             | (CGEventMask(1) << CGEventType.keyDown.rawValue)
+            | (CGEventMask(1) << CGEventType.keyUp.rawValue)
         let refcon = Unmanaged.passUnretained(self).toOpaque()
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap,
-            place: .headInsertEventTap,
-            options: .listenOnly,
-            eventsOfInterest: mask,
-            callback: hotkeyTapCallback,
-            userInfo: refcon
-        ) else {
-            return false
+        // Prefer a tap that can swallow the key; fall back to listen-only.
+        for option in [CGEventTapOptions.defaultTap, .listenOnly] {
+            if let tap = CGEvent.tapCreate(
+                tap: .cgSessionEventTap,
+                place: .headInsertEventTap,
+                options: option,
+                eventsOfInterest: mask,
+                callback: hotkeyTapCallback,
+                userInfo: refcon
+            ) {
+                self.tap = tap
+                canBlock = option == .defaultTap
+                let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
+                runLoopSource = source
+                CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+                CGEvent.tapEnable(tap: tap, enable: true)
+                return true
+            }
         }
-        self.tap = tap
-        let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
-        runLoopSource = source
-        CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
-        CGEvent.tapEnable(tap: tap, enable: true)
-        return true
+        return false
     }
 
     func stop() {
@@ -51,59 +68,75 @@ final class HotkeyMonitor {
         tap = nil
         runLoopSource = nil
         isDown = false
+        canBlock = false
+    }
+
+    /// Restart, e.g. after Accessibility was granted so normal keys can be swallowed.
+    func restart() {
+        stop()
+        start()
     }
 
     fileprivate func reenable() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
     }
 
-    fileprivate func handle(type: CGEventType, event: CGEvent) {
-        switch type {
-        case .flagsChanged:
-            let code = event.getIntegerValueField(.keyboardEventKeycode)
-            guard code == choice.keyCode else {
-                // Another modifier joined in (e.g. fn+⌃ shortcuts): not a dictation.
-                if isDown, otherModifierPressed(event.flags) { cancel() }
-                return
+    /// Returns true to swallow the event.
+    fileprivate func handle(type: CGEventType, event: CGEvent) -> Bool {
+        guard !isPaused else { return false }
+        // Ignore keys Bolo itself sends (the ⌘V paste and Return).
+        if event.getIntegerValueField(.eventSourceUnixProcessID) == ownPID { return false }
+        let code = event.getIntegerValueField(.keyboardEventKeycode)
+
+        if hotkey.isModifierOnly {
+            switch type {
+            case .flagsChanged:
+                if code == hotkey.keyCode, let mask = hotkey.modifierMask {
+                    let pressed = event.flags.rawValue & mask != 0
+                    if pressed && !isDown { press() } else if !pressed && isDown { release() }
+                } else if isDown, KeyNames.modifierKeys[code] != nil, code != Int64(57) {
+                    // Another modifier joined in: it's a shortcut, not dictation.
+                    if event.flags.rawValue & (KeyNames.modifierKeys[code]?.mask ?? 0) != 0 { cancel() }
+                }
+            case .keyDown:
+                if isDown { cancel() }
+            default:
+                break
             }
-            let pressed = isPressed(event.flags)
-            if pressed && !isDown {
-                isDown = true
-                DispatchQueue.main.async { MainActor.assumeIsolated { self.onPress?() } }
-            } else if !pressed && isDown {
-                isDown = false
-                DispatchQueue.main.async { MainActor.assumeIsolated { self.onRelease?() } }
-            }
-        case .keyDown:
-            if isDown { cancel() }
-        default:
-            break
+            return false
         }
+
+        // A normal key, maybe with modifiers.
+        guard code == hotkey.keyCode else { return false }
+        switch type {
+        case .keyDown:
+            let mods = event.flags.intersection(Hotkey.relevantModifiers)
+            guard mods == hotkey.requiredFlags || isDown else { return false }
+            if event.getIntegerValueField(.keyboardEventAutorepeat) != 0 { return canBlock }
+            if !isDown { press() }
+            return canBlock
+        case .keyUp:
+            guard isDown else { return false }
+            release()
+            return canBlock
+        default:
+            return false
+        }
+    }
+
+    private func press() {
+        isDown = true
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onPress?() } }
+    }
+
+    private func release() {
+        isDown = false
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onRelease?() } }
     }
 
     private func cancel() {
         isDown = false
         DispatchQueue.main.async { MainActor.assumeIsolated { self.onCancel?() } }
-    }
-
-    private func isPressed(_ flags: CGEventFlags) -> Bool {
-        switch choice {
-        case .fn: return flags.contains(.maskSecondaryFn)
-        case .rightOption: return flags.contains(.maskAlternate)
-        case .rightCommand: return flags.contains(.maskCommand)
-        case .rightControl: return flags.contains(.maskControl)
-        }
-    }
-
-    private func otherModifierPressed(_ flags: CGEventFlags) -> Bool {
-        var others: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
-        switch choice {
-        case .fn: break
-        case .rightOption: others.remove(.maskAlternate)
-        case .rightCommand: others.remove(.maskCommand)
-        case .rightControl: others.remove(.maskControl)
-        }
-        return !flags.intersection(others).isEmpty
     }
 }
 
@@ -117,8 +150,7 @@ private func hotkeyTapCallback(
     let monitor = Unmanaged<HotkeyMonitor>.fromOpaque(refcon).takeUnretainedValue()
     if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
         monitor.reenable()
-    } else {
-        monitor.handle(type: type, event: event)
+        return Unmanaged.passUnretained(event)
     }
-    return Unmanaged.passUnretained(event)
+    return monitor.handle(type: type, event: event) ? nil : Unmanaged.passUnretained(event)
 }

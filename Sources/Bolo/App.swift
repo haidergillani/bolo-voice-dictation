@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.$phase.sink { [weak self] _ in self?.updateIcon() }.store(in: &cancellables)
 
         if !AppSettings.shared.hasCompletedOnboarding || !Permissions.allGranted {
-            openSettings(tab: .setup)
+            openSettings(tab: .home)
         }
     }
 
@@ -57,7 +57,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if !controller.hotkeyActive {
             status = "⚠︎ Needs Input Monitoring permission"
         } else if controller.transcriber.isReady {
-            status = "Hold \(settings.hotkey.label) and talk"
+            status = "Hold \(settings.hotkey.displayName) and talk"
         } else {
             status = controller.transcriber.state.label
         }
@@ -112,9 +112,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         NSPasteboard.general.setString(text, forType: .string)
     }
 
-    @objc private func openGeneral() { openSettings(tab: .general) }
+    @objc private func openGeneral() { openSettings(tab: .shortcut) }
     @objc private func openVocabulary() { openSettings(tab: .vocabulary) }
-    @objc private func openSetup() { openSettings(tab: .setup) }
+    @objc private func openSetup() { openSettings(tab: .home) }
 
     func openSettings(tab: SettingsTab) {
         SettingsRouter.shared.tab = tab
@@ -122,7 +122,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let view = SettingsView(controller: controller)
             let window = NSWindow(contentViewController: NSHostingController(rootView: view))
             window.title = "Bolo"
-            window.styleMask = [.titled, .closable, .miniaturizable]
+            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            window.titlebarAppearsTransparent = true
+            window.titleVisibility = .hidden
+            window.isMovableByWindowBackground = true
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window

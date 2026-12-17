@@ -20,32 +20,6 @@ enum AppPaths {
     static var vocabulary: URL { support.appendingPathComponent("vocabulary.json") }
 }
 
-/// Which key you hold to talk.
-enum HotkeyChoice: String, CaseIterable, Identifiable {
-    case fn, rightOption, rightCommand, rightControl
-
-    var id: String { rawValue }
-
-    var label: String {
-        switch self {
-        case .fn: return "fn (Globe)"
-        case .rightOption: return "Right Option"
-        case .rightCommand: return "Right Command"
-        case .rightControl: return "Right Control"
-        }
-    }
-
-    /// Virtual key codes (Carbon kVK_*).
-    var keyCode: Int64 {
-        switch self {
-        case .fn: return 63
-        case .rightOption: return 61
-        case .rightCommand: return 54
-        case .rightControl: return 62
-        }
-    }
-}
-
 struct WhisperModelOption: Identifiable, Hashable {
     let id: String
     let name: String
@@ -66,7 +40,9 @@ final class AppSettings: ObservableObject {
     static let shared = AppSettings()
     private let d = UserDefaults.standard
 
-    @Published var hotkey: HotkeyChoice { didSet { d.set(hotkey.rawValue, forKey: "hotkey") } }
+    @Published var hotkey: Hotkey {
+        didSet { if let data = try? JSONEncoder().encode(hotkey) { d.set(data, forKey: "hotkeyV2") } }
+    }
     @Published var model: String { didSet { d.set(model, forKey: "model") } }
     /// "en", "auto", or another Whisper language code.
     @Published var language: String { didSet { d.set(language, forKey: "language") } }
@@ -85,7 +61,6 @@ final class AppSettings: ObservableObject {
 
     private init() {
         d.register(defaults: [
-            "hotkey": HotkeyChoice.fn.rawValue,
             "model": WhisperModelOption.all[0].id,
             "language": "en",
             "polish": true,
@@ -96,7 +71,11 @@ final class AppSettings: ObservableObject {
             "formatLists": true,
             "onboarded": false,
         ])
-        hotkey = HotkeyChoice(rawValue: d.string(forKey: "hotkey") ?? "") ?? .fn
+        if let data = d.data(forKey: "hotkeyV2"), let saved = try? JSONDecoder().decode(Hotkey.self, from: data) {
+            hotkey = saved
+        } else {
+            hotkey = Hotkey.migrate(legacy: d.string(forKey: "hotkey") ?? "") ?? .fn
+        }
         model = d.string(forKey: "model") ?? WhisperModelOption.all[0].id
         language = d.string(forKey: "language") ?? "en"
         polishWithAppleIntelligence = d.bool(forKey: "polish")
