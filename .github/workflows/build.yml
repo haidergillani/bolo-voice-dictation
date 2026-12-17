@@ -20,7 +20,9 @@ jobs:
 
   app:
     name: Build Bolo.app (macOS)
-    runs-on: macos-latest
+    # Apple Silicon runners are often queued for a long time; the Intel runner
+    # cross-compiles the arm64 app (build-app.sh passes --arch arm64) just as well.
+    runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
         with:
