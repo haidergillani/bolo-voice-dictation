@@ -112,7 +112,7 @@ struct OverlayView: View {
     private var glowColor: Color {
         switch model.phase {
         case .listening: return Brand.accent
-        case .transcribing: return Brand.rose
+        case .transcribing: return Brand.violet
         case .done: return .green
         case .notice(_, _, let warning): return warning ? .orange : Brand.accent
         case .hidden: return .clear

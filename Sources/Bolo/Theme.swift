@@ -1,19 +1,22 @@
 import SwiftUI
 
-/// Bolo's look, taken from the app icon: warm amber → coral → rose on deep ink.
+/// Bolo's look, taken from the app icon: amber → pink → violet, with frosted glass.
 enum Brand {
-    static let amber = Color(red: 1.00, green: 0.72, blue: 0.25)   // #FFB840
-    static let coral = Color(red: 1.00, green: 0.42, blue: 0.29)   // #FF6B4A
-    static let rose  = Color(red: 1.00, green: 0.30, blue: 0.48)   // #FF4D7A
-    static let ink   = Color(red: 0.11, green: 0.10, blue: 0.19)   // #1C1A30
-    static let inkDeep = Color(red: 0.05, green: 0.045, blue: 0.09)
+    static let amber  = Color(red: 1.00, green: 0.69, blue: 0.23)   // #FFB03B
+    static let coral  = Color(red: 1.00, green: 0.38, blue: 0.28)   // #FF6248
+    static let rose   = Color(red: 1.00, green: 0.25, blue: 0.51)   // #FF4081
+    static let violet = Color(red: 0.49, green: 0.30, blue: 1.00)   // #7C4DFF
+    static let ink    = Color(red: 0.10, green: 0.07, blue: 0.16)
+    static let inkDeep = Color(red: 0.05, green: 0.04, blue: 0.09)
 
     /// Main accent for controls, icons and highlights.
-    static let accent = coral
-    static let gradient = LinearGradient(colors: [amber, coral, rose], startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let inkGradient = LinearGradient(colors: [Color(red: 0.13, green: 0.11, blue: 0.21), inkDeep],
-                                            startPoint: .topLeading, endPoint: .bottomTrailing)
-    static let wave = Gradient(colors: [amber, coral, rose])
+    static let accent = rose
+    /// The icon's background: warm in the top left, violet in the bottom right.
+    static let gradient = LinearGradient(colors: [amber, coral, rose, violet],
+                                         startPoint: .topLeading, endPoint: .bottomTrailing)
+    /// Selected items (white text on top), so it stays in the higher-contrast pink → violet range.
+    static let selection = LinearGradient(colors: [rose, violet], startPoint: .leading, endPoint: .trailing)
+    static let wave = Gradient(colors: [amber, rose, violet])
 }
 
 /// A key drawn like a physical keycap.
@@ -127,43 +130,38 @@ struct PageHeader: View {
     }
 }
 
-/// The app icon drawn in SwiftUI: a warm speech bubble with a sound wave, on ink.
+/// The app icon drawn in SwiftUI: a frosted-glass disc with a sound wave, on the brand gradient.
 struct BoloMark: View {
     var size: CGFloat = 28
 
     var body: some View {
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Brand.inkGradient)
-            Circle()
-                .fill(Brand.coral.opacity(0.35))
-                .frame(width: size * 0.7, height: size * 0.7)
-                .blur(radius: size * 0.14)
-            SpeechBubble()
-                .fill(Brand.gradient)
-                .frame(width: size * 0.66, height: size * 0.62)
-                .offset(y: size * 0.02)
-            HStack(spacing: size * 0.045) {
-                ForEach(Array([0.34, 0.64, 1.0, 0.72, 0.44].enumerated()), id: \.offset) { _, h in
-                    Capsule().fill(Brand.ink).frame(width: size * 0.052, height: size * 0.3 * h)
-                }
-            }
-            .offset(y: -size * 0.035)
+            RoundedRectangle(cornerRadius: size * 0.26, style: .continuous).fill(Brand.gradient)
+            GlassDisc(diameter: size * 0.6, bars: [0.35, 0.7, 1.0, 0.6, 0.3], barWidth: size * 0.05)
         }
         .frame(width: size, height: size)
     }
 }
 
-/// Rounded speech bubble with a tail at the bottom left (matches the app icon).
-struct SpeechBubble: Shape {
-    func path(in rect: CGRect) -> Path {
-        var p = Path()
-        let body = CGRect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height * 0.76)
-        p.addRoundedRect(in: body, cornerSize: CGSize(width: body.height * 0.34, height: body.height * 0.34),
-                         style: .continuous)
-        p.move(to: CGPoint(x: rect.minX + rect.width * 0.14, y: body.maxY - rect.height * 0.08))
-        p.addLine(to: CGPoint(x: rect.minX + rect.width * 0.10, y: rect.maxY))
-        p.addLine(to: CGPoint(x: rect.minX + rect.width * 0.42, y: body.maxY - 0.5))
-        p.closeSubpath()
-        return p
+/// White sound-wave bars on a frosted circle, as in the icon.
+struct GlassDisc: View {
+    let diameter: CGFloat
+    var bars: [Double] = [0.35, 0.7, 1.0, 0.6, 0.3]
+    var barWidth: CGFloat
+
+    var body: some View {
+        ZStack {
+            Circle()
+                .fill(Color.white.opacity(0.18))
+                .background(Circle().fill(.ultraThinMaterial).opacity(0.5))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.7), lineWidth: max(0.75, diameter * 0.02)))
+                .shadow(color: Color(red: 0.3, green: 0, blue: 0.25).opacity(0.25), radius: diameter * 0.08, y: diameter * 0.04)
+            HStack(spacing: barWidth * 0.8) {
+                ForEach(Array(bars.enumerated()), id: \.offset) { _, h in
+                    Capsule().fill(.white).frame(width: barWidth, height: max(barWidth, diameter * 0.52 * h))
+                }
+            }
+        }
+        .frame(width: diameter, height: diameter)
     }
 }

@@ -151,7 +151,7 @@ private struct SidebarItem: View {
             .frame(height: 30)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(selected ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(Color.primary.opacity(hovering ? 0.06 : 0)))
+                    .fill(selected ? AnyShapeStyle(Brand.selection) : AnyShapeStyle(Color.primary.opacity(hovering ? 0.06 : 0)))
             )
             .contentShape(Rectangle())
         }
@@ -226,26 +226,14 @@ private struct HomePage: View {
     private var hero: some View {
         ZStack(alignment: .leading) {
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .fill(Brand.inkGradient)
-            // Warm glow behind the wave, like the app icon.
-            Circle()
-                .fill(Brand.coral.opacity(0.45))
-                .frame(width: 220, height: 220)
-                .blur(radius: 60)
+                .fill(Brand.gradient)
+            // A darker wash on the left keeps the white text readable on amber.
+            LinearGradient(colors: [Color.black.opacity(0.22), .clear], startPoint: .leading, endPoint: .center)
+            GlassDisc(diameter: 124, bars: [0.3, 0.55, 0.85, 1.0, 0.7, 0.45, 0.25], barWidth: 7)
                 .frame(maxWidth: .infinity, alignment: .trailing)
-                .offset(x: -10)
-            HStack(alignment: .center, spacing: 6) {
-                ForEach(0..<14, id: \.self) { i in
-                    Capsule().fill(Brand.gradient)
-                        .frame(width: 6, height: CGFloat([30, 52, 80, 58, 96, 70, 44, 64, 88, 50, 36, 60, 42, 26][i]))
-                        .opacity(0.85)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .trailing)
-            .padding(.trailing, 28)
+                .padding(.trailing, 26)
             RoundedRectangle(cornerRadius: 18, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-
+                .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 10) {
                     Text("Hold").font(.system(size: 26, weight: .bold, design: .rounded))
@@ -269,7 +257,7 @@ private struct HomePage: View {
         switch transcriber.state {
         case .downloading(let p):
             VStack(alignment: .leading, spacing: 4) {
-                ProgressView(value: p).tint(Brand.coral).frame(width: 260)
+                ProgressView(value: p).tint(.white).frame(width: 260)
                 Text("Downloading speech model… \(Int(p * 100))%").font(.system(size: 11.5)).opacity(0.85)
             }
         case .loading:
@@ -420,7 +408,7 @@ private struct ShortcutPage: View {
                                 .padding(.vertical, 7)
                                 .background(
                                     RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                        .fill(settings.hotkey == key ? AnyShapeStyle(Brand.gradient) : AnyShapeStyle(Color.primary.opacity(0.05)))
+                                        .fill(settings.hotkey == key ? AnyShapeStyle(Brand.selection) : AnyShapeStyle(Color.primary.opacity(0.05)))
                                 )
                                 .foregroundStyle(settings.hotkey == key ? Color.white : Color.primary)
                         }
