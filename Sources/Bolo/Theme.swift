@@ -158,7 +158,7 @@ struct GlassDisc: View {
                 .shadow(color: Color(red: 0.3, green: 0, blue: 0.25).opacity(0.25), radius: diameter * 0.08, y: diameter * 0.04)
             HStack(spacing: barWidth * 0.8) {
                 ForEach(Array(bars.enumerated()), id: \.offset) { _, h in
-                    Capsule().fill(.white).frame(width: barWidth, height: max(barWidth, diameter * 0.52 * h))
+                    Capsule().fill(.white).frame(width: barWidth, height: max(barWidth, diameter * 0.52 * CGFloat(h)))
                 }
             }
         }

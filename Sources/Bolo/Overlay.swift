@@ -153,44 +153,51 @@ private struct ListeningOrb: View {
 
     var body: some View {
         TimelineView(.animation) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            let level = model.currentLevel
-            let breathe = 0.5 + 0.5 * sin(t * 3)
-            ZStack {
-                Circle()
-                    .fill(Brand.accent.opacity(0.35))
-                    .frame(width: 26, height: 26)
-                    .scaleEffect(1 + level * 0.55 + breathe * 0.06)
-                    .blur(radius: 4)
-                Circle()
-                    .fill(AngularGradient(gradient: Brand.wave, center: .center, angle: .radians(t * 1.6)))
-                    .frame(width: 18, height: 18)
-                    .scaleEffect(1 + level * 0.25)
-                Image(systemName: "mic.fill")
-                    .font(.system(size: 9, weight: .bold))
-                    .foregroundStyle(.white)
-            }
-            .frame(width: 28, height: 28)
+            orb(at: timeline.date.timeIntervalSinceReferenceDate, level: model.currentLevel)
         }
+    }
+
+    // Kept as separate, explicitly typed steps so the compiler checks it quickly.
+    private func orb(at t: Double, level: CGFloat) -> some View {
+        let breathe = CGFloat(0.5 + 0.5 * sin(t * 3))
+        let haloScale: CGFloat = 1 + level * 0.55 + breathe * 0.06
+        let coreScale: CGFloat = 1 + level * 0.25
+        let spin = Angle.radians(t * 1.6)
+        let fill = AngularGradient(gradient: Brand.wave, center: .center, angle: spin)
+        return ZStack {
+            Circle()
+                .fill(Brand.accent.opacity(0.35))
+                .frame(width: 26, height: 26)
+                .scaleEffect(haloScale)
+                .blur(radius: 4)
+            Circle()
+                .fill(fill)
+                .frame(width: 18, height: 18)
+                .scaleEffect(coreScale)
+            Image(systemName: "mic.fill")
+                .font(.system(size: 9, weight: .bold))
+                .foregroundStyle(.white)
+        }
+        .frame(width: 28, height: 28)
     }
 }
 
 private struct ProcessingOrb: View {
     var body: some View {
         TimelineView(.animation) { timeline in
-            let t = timeline.date.timeIntervalSinceReferenceDate
-            ZStack {
-                Circle()
-                    .stroke(Color.white.opacity(0.12), lineWidth: 2.5)
-                Circle()
-                    .trim(from: 0, to: 0.3)
-                    .stroke(AngularGradient(gradient: Brand.wave, center: .center),
-                            style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
-                    .rotationEffect(.radians(t * 5))
-            }
-            .frame(width: 20, height: 20)
-            .frame(width: 28, height: 28)
+            spinner(angle: .radians(timeline.date.timeIntervalSinceReferenceDate * 5))
         }
+    }
+
+    private func spinner(angle: Angle) -> some View {
+        let style = StrokeStyle(lineWidth: 2.5, lineCap: .round)
+        let gradient = AngularGradient(gradient: Brand.wave, center: .center)
+        return ZStack {
+            Circle().stroke(Color.white.opacity(0.12), lineWidth: 2.5)
+            Circle().trim(from: 0, to: 0.3).stroke(gradient, style: style).rotationEffect(angle)
+        }
+        .frame(width: 20, height: 20)
+        .frame(width: 28, height: 28)
     }
 }
 
@@ -212,8 +219,9 @@ private struct LiveWaveform: View {
                     let sample = history[max(0, history.count - 1 - d * 2)]
                     // Louder in the middle, gentle idle shimmer so it never looks frozen.
                     let envelope = 1 - CGFloat(d) / CGFloat(center + 3)
-                    let idle = 0.10 + 0.05 * CGFloat(sin(t * 4.2 + Double(i) * 0.55))
-                    let h = max(barWidth, size.height * min(1, max(idle, sample * 1.25) * envelope + 0.04))
+                    let idle: CGFloat = 0.10 + 0.05 * CGFloat(sin(t * 4.2 + Double(i) * 0.55))
+                    let level: CGFloat = min(1, max(idle, sample * 1.25) * envelope + 0.04)
+                    let h: CGFloat = max(barWidth, size.height * level)
                     let x = CGFloat(i) * (barWidth + gap)
                     let rect = CGRect(x: x, y: (size.height - h) / 2, width: barWidth, height: h)
                     ctx.fill(Path(roundedRect: rect, cornerRadius: barWidth / 2),
@@ -237,8 +245,8 @@ private struct ThinkingWave: View {
                 let gap = (size.width - CGFloat(bars) * barWidth) / CGFloat(bars - 1)
                 for i in 0..<bars {
                     let phase = t * 6 - Double(i) * 0.45
-                    let v = 0.5 + 0.5 * sin(phase)
-                    let h = max(barWidth, size.height * (0.18 + 0.55 * CGFloat(v * v)))
+                    let v: Double = 0.5 + 0.5 * sin(phase)
+                    let h: CGFloat = max(barWidth, size.height * (0.18 + 0.55 * CGFloat(v * v)))
                     let x = CGFloat(i) * (barWidth + gap)
                     let rect = CGRect(x: x, y: (size.height - h) / 2, width: barWidth, height: h)
                     ctx.opacity = 0.45 + 0.55 * v
