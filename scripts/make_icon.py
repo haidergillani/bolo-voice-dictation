@@ -1,4 +1,6 @@
-# Draws Resources/AppIcon.png. Usage: python3 scripts/make_icon.py <out-dir>
+# Draws the app icon. Usage: python3 scripts/make_icon.py <out-dir>
+# Writes A_glass.png (Resources/AppIcon.png, older macOS) and AppIconFull.png
+# (Resources/AppIcon.icon/Assets/AppIcon.png, macOS 26 and later).
 import numpy as np, math, sys
 from PIL import Image, ImageDraw, ImageFilter
 N=1024; SS=2; S=N*SS
@@ -73,4 +75,8 @@ ring=Image.new("L",(S,S),0); rd=ImageDraw.Draw(ring); rd.ellipse([S/2-r,S/2-r,S/
 img.paste((255,255,255,170),(0,0),ring)
 d=ImageDraw.Draw(img); bars(d,S/2,S/2,[0.35,0.7,1.0,0.6,0.3],S*0.036,S*0.028,S*0.26,(255,255,255,255))
 finish(img,"A_glass")
+# Full-bleed square version (no rounded corners, no margin) for macOS 26's icon format,
+# where the system applies its own shape. Crop to the area inside the old margin.
+m=int(100*S/N)
+img.crop((m,m,S-m,S-m)).resize((N,N),Image.LANCZOS).convert("RGB").save(f"{OUT}/AppIconFull.png")
 

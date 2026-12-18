@@ -43,6 +43,27 @@ if [[ -f Resources/AppIcon.png ]]; then
   rm -rf "$ICONSET"
 fi
 
+# macOS 26 and later put old-style icons on a grey tile. Compile the Icon Composer
+# version (Resources/AppIcon.icon, a full-bleed square the system shapes itself) into
+# Assets.car when this Xcode can; older macOS keeps using AppIcon.icns above.
+if [[ -d Resources/AppIcon.icon ]] && xcrun --find actool >/dev/null 2>&1; then
+  echo "==> Compiling the macOS 26 app icon"
+  if xcrun actool Resources/AppIcon.icon \
+      --compile "$APP/Contents/Resources" \
+      --platform macosx --target-device mac --minimum-deployment-target 14.0 \
+      --app-icon AppIcon --include-all-app-icons \
+      --output-partial-info-plist build/icon-partial.plist \
+      --output-format human-readable-text --errors --warnings \
+    && [[ -f "$APP/Contents/Resources/Assets.car" ]]; then
+    /usr/libexec/PlistBuddy -c "Add :CFBundleIconName string AppIcon" "$APP/Contents/Info.plist"
+    ls -la "$APP/Contents/Resources"
+    xcrun assetutil --info "$APP/Contents/Resources/Assets.car" | grep -E '"(AssetType|Name|RenditionName|Idiom)"' | sort | uniq -c | head -20 || true
+  else
+    echo "    (this Xcode can't compile .icon files; using AppIcon.icns only)"
+    rm -f "$APP/Contents/Resources/Assets.car"
+  fi
+fi
+
 echo "==> Signing (${SIGN_IDENTITY})"
 if [[ "$SIGN_IDENTITY" == "-" ]]; then
   codesign --force --deep --sign - --entitlements Resources/Bolo.entitlements "$APP"

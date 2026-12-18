@@ -77,7 +77,7 @@ struct OverlayView: View {
 private struct Waveform: View {
     @ObservedObject var model: OverlayModel
     let thinking: Bool
-    static let bars = 13
+    static let bars = 7
     static let barWidth: CGFloat = 3.5
     static let gap: CGFloat = 3
     static let maxHeight: CGFloat = 30
@@ -116,7 +116,7 @@ private struct Waveform: View {
             return minH + (size.height * 0.5 - minH) * CGFloat(wave)
         }
         let sample: CGFloat = history[max(0, history.count - 1 - d * 2)]
-        let envelope: CGFloat = 1 - CGFloat(d) / CGFloat(center + 2)
+        let envelope: CGFloat = 1 - CGFloat(d) / CGFloat(center + 3)
         let idle: CGFloat = 0.08 + 0.04 * CGFloat(sin(t * 4 + Double(i) * 0.7))
         let amount: CGFloat = min(1, max(idle, sample * 1.5 * envelope))
         return minH + (size.height - minH) * amount
