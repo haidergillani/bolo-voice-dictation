@@ -32,6 +32,15 @@ jobs:
           XCODE=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
           sudo xcode-select -s "$XCODE"
           xcodebuild -version
+      - name: Release requested in the commit message?
+        id: rel
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          TAG=$(printf '%s' "$MSG" | grep -oE '\[release v[0-9]+\.[0-9]+\.[0-9]+\]' | head -1 | sed -E 's/\[release (v[^]]+)\]/\1/' || true)
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          if [ -n "$TAG" ]; then echo "VERSION=${TAG#v}" >> "$GITHUB_ENV"; fi
       - name: Test
         run: swift test
       - name: Build app
@@ -44,5 +53,19 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
+          files: build/Bolo.zip
+          generate_release_notes: true
+      # A commit on main whose message contains "[release v1.2.3]" creates that tag and release.
+      - name: Create release from main
+        if: steps.rel.outputs.tag != ''
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.rel.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Bolo ${{ steps.rel.outputs.tag }}
+          body: |
+            **Download Bolo.zip below**, unzip it, and drag Bolo into Applications. Needs a Mac with Apple Silicon and macOS 14 or later.
+
+            The first time you open it, macOS says it can't verify the app (it isn't notarized). Open System Settings → Privacy & Security, scroll down, and click **Open Anyway**.
           files: build/Bolo.zip
           generate_release_notes: true
