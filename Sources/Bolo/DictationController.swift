@@ -144,7 +144,7 @@ final class DictationController: ObservableObject {
     private func process(samples: [Float], context: AppContext) async {
         defer { phase = .idle }
         if !transcriber.isReady {
-            overlay.notice("Loading speech model…", symbol: "arrow.down.circle", seconds: 60)
+            // Keep the thinking waveform up while the model finishes loading.
             await transcriber.waitUntilReady()
             guard transcriber.isReady else {
                 overlay.notice("Speech model isn't ready. Open Bolo Settings.", symbol: "exclamationmark.triangle", warning: true)

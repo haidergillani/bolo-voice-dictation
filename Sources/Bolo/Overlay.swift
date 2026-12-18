@@ -53,7 +53,7 @@ struct OverlayView: View {
         .padding(.bottom, 20)
         .opacity(model.visible ? 1 : 0)
         .scaleEffect(model.visible ? 1 : 0.85, anchor: .bottom)
-        .animation(.easeOut(duration: 0.2), value: model.visible)
+        .animation(.easeOut(duration: 0.35), value: model.visible)
         .animation(.easeInOut(duration: 0.2), value: model.phase)
         .environment(\.colorScheme, .dark)
     }
@@ -161,9 +161,9 @@ final class OverlayPanel {
         hide()
     }
 
+    /// Errors and notes don't get a caption: the waveform just fades away, like after a success.
     func notice(_ text: String, symbol: String = "info.circle", warning: Bool = false, seconds: Double = 2.4) {
-        present(.notice(text: text, symbol: symbol, warning: warning))
-        hide(after: seconds)
+        hide()
     }
 
     func hide() {
@@ -174,7 +174,7 @@ final class OverlayPanel {
             self?.model.phase = .hidden
         }
         orderOutWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
     }
 
     private func hide(after seconds: Double) {
