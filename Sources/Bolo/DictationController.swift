@@ -57,7 +57,7 @@ final class DictationController: ObservableObject {
         transcriber.load(model: settings.model)
     }
 
-    /// The event tap can only start once Input Monitoring is granted; retried from the menu and onboarding.
+    /// The key listener can only start once Accessibility (or Input Monitoring) is granted; retried from Settings.
     @discardableResult
     func startHotkey() -> Bool {
         let ok = hotkey.start()
@@ -154,10 +154,10 @@ final class DictationController: ObservableObject {
         }
 
         let vocab = vocabulary.vocabulary
-        let (language, romanUrdu) = await chooseLanguage(for: samples)
         let raw: String
+        let romanUrdu: Bool
         do {
-            raw = try await transcriber.transcribe(samples, prompt: vocab.whisperPrompt(), language: language)
+            (raw, romanUrdu) = try await transcribeChoosingLanguage(samples, vocabularyPrompt: vocab.whisperPrompt())
         } catch {
             lastError = error.localizedDescription
             overlay.notice("Transcription failed", symbol: "exclamationmark.triangle", warning: true)
@@ -197,20 +197,42 @@ final class DictationController: ObservableObject {
         }
     }
 
-    /// Which language to ask Whisper for, and whether to turn the result into Roman Urdu.
-    /// Urdu is transcribed as Hindi (Devanagari), which spells out every vowel and so converts
-    /// to Roman Urdu far more reliably than Urdu script, where short vowels aren't written.
-    private func chooseLanguage(for samples: [Float]) async -> (String?, Bool) {
+    /// Transcribe in the right language, and say whether the result should become Roman Urdu.
+    ///
+    /// Urdu is transcribed as Hindi (Devanagari), which spells out every vowel and so converts to
+    /// Roman Urdu far more reliably than Urdu script, where short vowels aren't written. The
+    /// Urdu prompt is written in mixed Devanagari and English, which nudges Whisper to keep
+    /// English words you mix in ("meeting", "call") in English letters.
+    private func transcribeChoosingLanguage(_ samples: [Float], vocabularyPrompt: String?) async throws -> (String, Bool) {
+        let urduPrompt = ["हाँ, मैं kal office में meeting के बाद call करूँगा, please email भेज देना।", vocabularyPrompt]
+            .compactMap { $0 }.joined(separator: " ")
+        func english() async throws -> Transcriber.Transcript {
+            try await transcriber.transcribeScored(samples, prompt: vocabularyPrompt, language: "en")
+        }
+        func urdu() async throws -> Transcriber.Transcript {
+            try await transcriber.transcribeScored(samples, prompt: urduPrompt, language: "hi")
+        }
+
         switch settings.language {
         case "en+ur":
-            guard let detected = await transcriber.detectLanguage(samples) else { return ("en", false) }
-            return RomanUrdu.isUrduLike(language: detected) ? ("hi", true) : ("en", false)
+            if let guess = await transcriber.detectLanguage(samples) {
+                if guess.language == "en", guess.confidence >= 0.85 { return (try await english().text, false) }
+                if RomanUrdu.isUrduLike(language: guess.language), guess.confidence >= 0.5 {
+                    return (try await urdu().text, true)
+                }
+            } else if !transcriber.isMultilingual {
+                return (try await english().text, false)
+            }
+            // Not sure (often a mix of both): transcribe both ways and keep the one Whisper is surer of.
+            let en = try await english()
+            let ur = try await urdu()
+            return ur.confidence > en.confidence ? (ur.text, true) : (en.text, false)
         case "ur-roman":
-            return ("hi", true)
+            return (try await urdu().text, true)
         case "auto":
-            return (nil, false)
+            return (try await transcriber.transcribe(samples, prompt: vocabularyPrompt, language: nil), false)
         default:
-            return (settings.language, false)
+            return (try await transcriber.transcribe(samples, prompt: vocabularyPrompt, language: settings.language), false)
         }
     }
 

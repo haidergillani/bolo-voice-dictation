@@ -9,13 +9,14 @@ enum BoloMain {
         let app = NSApplication.shared
         let delegate = AppDelegate()
         app.delegate = delegate
-        app.setActivationPolicy(.accessory)  // menu bar only, no Dock icon
+        // In the Dock if you want it there (Settings › Talk Key); always in the menu bar.
+        app.setActivationPolicy(AppSettings.shared.showInDock ? .regular : .accessory)
         withExtendedLifetime(delegate) { app.run() }
     }
 }
 
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWindowDelegate {
     private var statusItem: NSStatusItem!
     private let controller = DictationController()
     private var settingsWindow: NSWindow?
@@ -27,21 +28,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let menu = NSMenu()
         menu.delegate = self
         statusItem.menu = menu
+        NSApp.mainMenu = makeMainMenu()
 
         controller.start()
-        controller.$phase.sink { [weak self] _ in self?.updateIcon() }.store(in: &cancellables)
+        // @Published fires before the value changes, so use the value it hands us.
+        controller.$phase.sink { [weak self] phase in self?.updateIcon(phase) }.store(in: &cancellables)
+        AppSettings.shared.$showInDock.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.updateActivationPolicy() }
+        }.store(in: &cancellables)
 
         if !AppSettings.shared.hasCompletedOnboarding || !Permissions.allGranted {
             openSettings(tab: .home)
         }
     }
 
-    private func updateIcon() {
+    /// Clicking Bolo in the Dock, Finder or Spotlight while it's running opens its window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        openSettings(tab: SettingsRouter.shared.tab)
+        return true
+    }
+
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func windowWillClose(_ notification: Notification) {
+        DispatchQueue.main.async { self.updateActivationPolicy() }
+    }
+
+    /// With "Show in Dock" off, Bolo still appears in the Dock and app switcher while its window is open.
+    private func updateActivationPolicy() {
+        let windowOpen = settingsWindow?.isVisible == true
+        let policy: NSApplication.ActivationPolicy = AppSettings.shared.showInDock || windowOpen ? .regular : .accessory
+        if NSApp.activationPolicy() != policy { NSApp.setActivationPolicy(policy) }
+    }
+
+    private func updateIcon(_ phase: DictationController.Phase? = nil) {
         let name: String
-        switch controller.phase {
-        case .idle: name = "waveform"
+        switch phase ?? controller.phase {
+        case .idle, .processing: name = "waveform"
         case .recording: name = "waveform.circle.fill"
-        case .processing: name = "ellipsis.circle"
         }
         let image = NSImage(systemSymbolName: name, accessibilityDescription: "Bolo")
         image?.isTemplate = true
@@ -55,7 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         let status: String
         if !controller.hotkeyActive {
-            status = "⚠︎ Needs Input Monitoring permission"
+            status = "⚠︎ Needs Accessibility permission"
         } else if controller.transcriber.isReady {
             status = "Hold \(settings.hotkey.displayName) and talk"
         } else {
@@ -133,11 +157,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             window.setContentSize(NSSize(width: 880, height: 640))
             if !window.setFrameUsingName("BoloSettings") { window.center() }
             window.setFrameAutosaveName("BoloSettings")
+            window.delegate = self
             settingsWindow = window
         }
+        if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
         NSApp.activate(ignoringOtherApps: true)
         settingsWindow?.makeKeyAndOrderFront(nil)
     }
+
+    /// App, Edit and Window menus, so copy/paste, ⌘W, ⌘Q and full screen work in Bolo's window.
+    private func makeMainMenu() -> NSMenu {
+        let main = NSMenu()
+
+        let appItem = NSMenuItem()
+        let appMenu = NSMenu(title: "Bolo")
+        appMenu.addItem(withTitle: "About Bolo", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        appMenu.addItem(.separator())
+        let settings = NSMenuItem(title: "Settings…", action: #selector(openHome), keyEquivalent: ",")
+        settings.target = self
+        appMenu.addItem(settings)
+        appMenu.addItem(.separator())
+        appMenu.addItem(withTitle: "Hide Bolo", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        appMenu.addItem(withTitle: "Quit Bolo", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        appItem.submenu = appMenu
+        main.addItem(appItem)
+
+        let editItem = NSMenuItem()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        let redo = edit.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "z")
+        redo.keyEquivalentModifierMask = [.command, .shift]
+        edit.addItem(.separator())
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        main.addItem(editItem)
+
+        let windowItem = NSMenuItem()
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let fullScreen = window.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        fullScreen.keyEquivalentModifierMask = [.command, .control]
+        windowItem.submenu = window
+        main.addItem(windowItem)
+        NSApp.windowsMenu = window
+        return main
+    }
+
+    @objc private func openHome() { openSettings(tab: SettingsRouter.shared.tab) }
 }
 
 enum LaunchAtLogin {

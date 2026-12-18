@@ -62,6 +62,7 @@ final class AppSettings: ObservableObject {
         }
     }
     @Published var hasCompletedOnboarding: Bool { didSet { d.set(hasCompletedOnboarding, forKey: "onboarded") } }
+    @Published var showInDock: Bool { didSet { d.set(showInDock, forKey: "showInDock") } }
 
     private init() {
         d.register(defaults: [
@@ -74,6 +75,7 @@ final class AppSettings: ObservableObject {
             "playSounds": true,
             "formatLists": true,
             "onboarded": false,
+            "showInDock": true,
         ])
         if let data = d.data(forKey: "hotkeyV2"), let saved = try? JSONDecoder().decode(Hotkey.self, from: data) {
             hotkey = saved
@@ -96,6 +98,7 @@ final class AppSettings: ObservableObject {
         playSounds = d.bool(forKey: "playSounds")
         formatLists = d.bool(forKey: "formatLists")
         hasCompletedOnboarding = d.bool(forKey: "onboarded")
+        showInDock = d.bool(forKey: "showInDock")
         if let data = d.data(forKey: "styleOverrides"),
            let decoded = try? JSONDecoder().decode([String: WritingStyle].self, from: data) {
             styleOverrides = decoded

@@ -37,14 +37,13 @@ open build/Bolo.app
 
 ## First run
 
-Bolo lives in the menu bar (the waveform icon). On first launch it walks you through:
+Bolo lives in the menu bar (the waveform icon) and, unless you turn it off, the Dock. On first launch it walks you through:
 
 1. **Microphone**: to hear you while you hold the key.
-2. **Input Monitoring**: to notice the fn key.
-3. **Accessibility**: to type the text into the app you're using.
-4. **fn key setting**: in System Settings → Keyboard, set **"Press 🌐 key to"** to **"Do Nothing"**, so macOS doesn't open the emoji picker when you hold fn. (Or choose a different talk key, below.)
+2. **Accessibility** (called "Device Control and Data Access" on newer macOS): to notice your talk key and type the text into the app you're using. Bolo doesn't need Input Monitoring.
+3. **fn key setting**: in System Settings → Keyboard, set **"Press 🌐 key to"** to **"Do Nothing"**, so macOS doesn't open the emoji picker when you hold fn. (Or choose a different talk key, below.)
 
-**Choose any talk key.** In Settings → Talk Key, click **Record** and press the key you want: a single modifier like Left Control or Left Option, a key like F5, or a combo like ⌃⌥Space. Quick picks for fn and each left/right modifier are there too. With Accessibility allowed, a normal key used as the talk key doesn't also type into your app.
+**Choose any talk key.** In Settings → Talk Key, click **Change…** and press the key you want: a single modifier like Left Control or Left Option, a key like F5, or a combo like ⌃⌥Space. Quick picks for fn and each left/right modifier are there too. With Accessibility allowed, a normal key used as the talk key doesn't also type into your app.
 
 It then downloads the speech model once (~630 MB for the default; smaller ones are in Settings). After that it works offline.
 
@@ -73,13 +72,13 @@ You can override any app in Settings → Writing.
 
 **Apple Intelligence polish (optional).** On macOS 26 with Apple Intelligence turned on, Bolo can run a second, on-device cleanup pass for smoother grammar and tone. If the model is unavailable, slow, or changes what you said, Bolo keeps its rule-based result.
 
-**English and Roman Urdu.** Speak English or Urdu and Bolo works out which, every time. Urdu comes out in Roman letters, the way you'd type it in a chat: "آپ کیسے ہیں" is typed as *Ap kaise hain*. You can switch to English only, Roman Urdu only, or any other language in Settings → Speech.
+**English and Roman Urdu.** Speak English or Urdu and Bolo works out which, every time (when it isn't sure, it transcribes both ways and keeps the one Whisper is more confident about). English words mixed into Urdu are kept in English where Whisper allows. Urdu comes out in Roman letters, the way you'd type it in a chat: "آپ کیسے ہیں" is typed as *Ap kaise hain*. You can switch to English only, Roman Urdu only, or any other language in Settings → Speech.
 
 **History.** Every dictation is saved on your Mac (text only, never audio) in `~/Library/Application Support/Bolo/history.jsonl`, so it survives quitting, updates and reinstalls. Search it, copy from it, or delete entries in Settings → History.
 
 **Menu bar.** Paste Last Dictation, recent dictations, Settings.
 
-**Updating Bolo.** Quit Bolo from the menu bar, replace the app, and open the new one. Because Bolo isn't signed by a registered Apple developer, macOS treats each update as a new app: if Settings still says *Allow…* for Input Monitoring or Accessibility even though Bolo looks switched on in System Settings, click **Reset and Ask Again** on Bolo's Home page and switch it on again.
+**Updating Bolo.** Quit Bolo from the menu bar, replace the app, and open the new one. Because Bolo isn't signed by a registered Apple developer, macOS treats each update as a new app: if Settings still says *Allow…* for Accessibility even though Bolo looks switched on in System Settings, click **Reset and Ask Again** on Bolo's Home page and switch it on again.
 
 ## Privacy
 

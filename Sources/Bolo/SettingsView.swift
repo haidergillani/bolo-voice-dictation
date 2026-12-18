@@ -301,7 +301,7 @@ private struct SetupCard: View {
     let onChange: () -> Void
 
     var body: some View {
-        Card(title: "Finish setting up", subtitle: "Bolo needs three permissions. Nothing leaves your Mac.") {
+        Card(title: "Finish setting up", subtitle: "Bolo needs two permissions. Nothing leaves your Mac.") {
             VStack(spacing: 10) {
                 PermissionRow(
                     symbol: "mic.fill", title: "Microphone", detail: "To hear you while you hold the key.",
@@ -314,17 +314,8 @@ private struct SetupCard: View {
                     }
                 }
                 PermissionRow(
-                    symbol: "keyboard", title: "Input Monitoring", detail: "To notice when you hold your talk key.",
-                    granted: Permissions.inputMonitoring && controller.hotkeyActive
-                ) {
-                    // macOS only shows its own prompt once, so always take you to the right switch too.
-                    Permissions.requestInputMonitoring()
-                    controller.refreshHotkey()
-                    Permissions.openSettings("Privacy_ListenEvent")
-                }
-                PermissionRow(
                     symbol: "accessibility", title: "Accessibility",
-                    detail: "To type the text into your app. Newer macOS calls it “Device Control and Data Access”.",
+                    detail: "To notice your talk key and type the text into your app. Newer macOS calls it “Device Control and Data Access”. (Bolo doesn't need Input Monitoring.)",
                     granted: Permissions.accessibility
                 ) {
                     Permissions.promptAccessibility()
@@ -343,7 +334,6 @@ private struct SetupCard: View {
                     Button("Reset and Ask Again") {
                         Permissions.resetStale()
                         if !Permissions.accessibility { Permissions.openSettings("Privacy_Accessibility") }
-                        else if !Permissions.inputMonitoring { Permissions.openSettings("Privacy_ListenEvent") }
                         onChange()
                     }
                 }
@@ -451,6 +441,11 @@ private struct ShortcutPage: View {
             Card {
                 SettingRow(title: "Play start and stop sounds") {
                     Toggle("", isOn: $settings.playSounds).labelsHidden().toggleStyle(.switch)
+                }
+                Divider()
+                SettingRow(title: "Show Bolo in the Dock",
+                           detail: "Off: Bolo lives only in the menu bar, and shows in the Dock just while this window is open.") {
+                    Toggle("", isOn: $settings.showInDock).labelsHidden().toggleStyle(.switch)
                 }
                 Divider()
                 SettingRow(title: "Start Bolo automatically",

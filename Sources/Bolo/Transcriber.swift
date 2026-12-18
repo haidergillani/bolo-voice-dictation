@@ -120,14 +120,26 @@ final class Transcriber: ObservableObject {
     /// Whether the loaded model understands languages other than English.
     var isMultilingual: Bool { !(loadedModel ?? "").hasSuffix(".en") }
 
-    /// Whisper's guess at the spoken language ("en", "ur", "hi"…), from the first 30 seconds.
-    func detectLanguage(_ samples: [Float]) async -> String? {
+    /// Whisper's guess at the spoken language ("en", "ur", "hi"…) and how sure it is (0…1).
+    func detectLanguage(_ samples: [Float]) async -> (language: String, confidence: Float)? {
         guard let whisper, isMultilingual else { return nil }
         // (WhisperKit's method name has this spelling.)
-        return try? await whisper.detectLangauge(audioArray: samples).language
+        guard let result = try? await whisper.detectLangauge(audioArray: samples) else { return nil }
+        let logProb = result.langProbs[result.language] ?? 0
+        return (result.language, exp(logProb))
+    }
+
+    struct Transcript {
+        var text: String
+        /// Whisper's average log-probability per token: closer to 0 means more confident.
+        var confidence: Float
     }
 
     func transcribe(_ samples: [Float], prompt: String?, language: String?) async throws -> String {
+        try await transcribeScored(samples, prompt: prompt, language: language).text
+    }
+
+    func transcribeScored(_ samples: [Float], prompt: String?, language: String?) async throws -> Transcript {
         guard let whisper else { throw TranscriberError.notReady }
         var options = DecodingOptions(
             verbose: false,
@@ -149,6 +161,8 @@ final class Transcriber: ObservableObject {
         var text = results.map(\.text).joined(separator: " ")
         // Whisper sometimes echoes the prompt back on near-silent audio.
         if let prompt, !prompt.isEmpty { text = text.replacingOccurrences(of: prompt, with: "") }
-        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let segments = results.flatMap(\.segments)
+        let confidence: Float = segments.isEmpty ? -10 : segments.map(\.avgLogprob).reduce(0, +) / Float(segments.count)
+        return Transcript(text: text.trimmingCharacters(in: .whitespacesAndNewlines), confidence: confidence)
     }
 }

@@ -38,13 +38,14 @@ final class OverlayModel: ObservableObject {
 
 // MARK: - Views
 
-/// One small circle near the bottom of the screen. It pulses with your voice while you talk,
-/// spins while Whisper works, and ticks when the text is in. Notices get a short caption above it.
+/// One small circle near the bottom of the screen with a live waveform inside: the bars move
+/// with your voice while you talk, and roll gently while Whisper works. Notices get a short
+/// caption above it.
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 8) {
             Spacer(minLength: 0)
             if case .notice(let text, _, let warning) = model.phase {
                 NoticeCaption(text: text, warning: warning)
@@ -53,146 +54,99 @@ struct OverlayView: View {
             Bubble(model: model)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, 16)
+        .padding(.bottom, 18)
         .scaleEffect(model.visible ? 1 : 0.6, anchor: .bottom)
         .opacity(model.visible ? 1 : 0)
-        .animation(.spring(response: 0.3, dampingFraction: 0.72), value: model.visible)
-        .animation(.spring(response: 0.3, dampingFraction: 0.8), value: model.phase)
+        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: model.visible)
+        .animation(.easeInOut(duration: 0.25), value: model.phase)
         .environment(\.colorScheme, .dark)
     }
 }
 
 private struct Bubble: View {
     @ObservedObject var model: OverlayModel
-    static let size: CGFloat = 46
+    static let size: CGFloat = 44
 
     var body: some View {
         ZStack {
-            if case .listening = model.phase {
-                PulseRings(model: model)
-            }
             Circle()
-                .fill(Brand.inkDeep.opacity(0.92))
-                .overlay(Circle().strokeBorder(AngularGradient(gradient: Brand.wave, center: .center), lineWidth: 1.2).opacity(0.7))
-                .shadow(color: glow.opacity(0.55), radius: 10)
-                .shadow(color: .black.opacity(0.4), radius: 6, y: 3)
-                .frame(width: Bubble.size, height: Bubble.size)
+                .fill(fill)
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
+                .shadow(color: shadowColor.opacity(0.45), radius: 9, y: 2)
+                .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
             core
         }
-        .frame(width: 120, height: 120)
+        .frame(width: Bubble.size, height: Bubble.size)
+    }
+
+    private var fill: AnyShapeStyle {
+        switch model.phase {
+        case .listening, .transcribing: return AnyShapeStyle(Brand.gradient)
+        default: return AnyShapeStyle(Brand.inkDeep.opacity(0.92))
+        }
     }
 
     @ViewBuilder private var core: some View {
         switch model.phase {
         case .listening:
-            ListeningCore(model: model)
+            VoiceBars(model: model, thinking: false)
         case .transcribing:
-            ProcessingCore()
-        case .done(_, let sent):
-            Image(systemName: sent ? "paperplane.fill" : "checkmark")
-                .font(.system(size: 17, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(Color.green.gradient))
-                .transition(.scale.combined(with: .opacity))
+            VoiceBars(model: model, thinking: true)
         case .notice(_, let symbol, let warning):
             Image(systemName: symbol)
                 .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(warning ? Color.orange : Brand.accent)
-        case .hidden:
+                .foregroundStyle(warning ? Color.orange : Brand.rose)
+        case .done, .hidden:
             EmptyView()
         }
     }
 
-    private var glow: Color {
+    private var shadowColor: Color {
         switch model.phase {
         case .listening: return Brand.rose
         case .transcribing: return Brand.violet
-        case .done: return .green
-        case .notice(_, _, let warning): return warning ? .orange : Brand.rose
-        case .hidden: return .clear
+        case .notice(_, _, let warning): return warning ? .orange : .black
+        default: return .clear
         }
     }
 }
 
-/// Rings that ripple outwards; louder speech makes them bigger and brighter.
-private struct PulseRings: View {
+/// Five white bars. Listening: their height follows your voice. Thinking: a soft rolling wave.
+private struct VoiceBars: View {
     @ObservedObject var model: OverlayModel
+    let thinking: Bool
+    static let shape: [CGFloat] = [0.45, 0.75, 1.0, 0.75, 0.45]
 
     var body: some View {
         TimelineView(.animation) { timeline in
-            rings(at: timeline.date.timeIntervalSinceReferenceDate, level: model.currentLevel)
+            bars(at: timeline.date.timeIntervalSinceReferenceDate)
         }
     }
 
-    private func rings(at t: Double, level: CGFloat) -> some View {
-        let gradient = AngularGradient(gradient: Brand.wave, center: .center, angle: .radians(t * 1.2))
-        let halo: CGFloat = 1 + level * 0.55
-        return ZStack {
-            Circle()
-                .fill(Brand.rose.opacity(0.18 + Double(level) * 0.35))
-                .frame(width: Bubble.size, height: Bubble.size)
-                .scaleEffect(halo)
-                .blur(radius: 8)
-            ForEach(0..<3, id: \.self) { i in
-                ring(index: i, t: t, level: level, gradient: gradient)
+    private func bars(at t: Double) -> some View {
+        let level: CGFloat = model.currentLevel
+        return HStack(spacing: 3) {
+            ForEach(0..<5, id: \.self) { i in
+                Capsule()
+                    .fill(Color.white)
+                    .frame(width: 3.5, height: height(for: i, t: t, level: level))
             }
         }
+        .frame(height: 24)
     }
 
-    private func ring(index: Int, t: Double, level: CGFloat, gradient: AngularGradient) -> some View {
-        let p: Double = (t * 0.85 + Double(index) / 3).truncatingRemainder(dividingBy: 1)
-        let reach: CGFloat = 0.25 + level * 0.95
-        let scale: CGFloat = 1 + CGFloat(p) * reach
-        let opacity: Double = (1 - p) * (0.2 + Double(level) * 0.8)
-        return Circle()
-            .stroke(gradient, lineWidth: 2)
-            .frame(width: Bubble.size, height: Bubble.size)
-            .scaleEffect(scale)
-            .opacity(opacity)
-    }
-}
-
-/// The gradient mic in the middle, swelling slightly with your voice.
-private struct ListeningCore: View {
-    @ObservedObject var model: OverlayModel
-
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            core(at: timeline.date.timeIntervalSinceReferenceDate, level: model.currentLevel)
+    private func height(for i: Int, t: Double, level: CGFloat) -> CGFloat {
+        let maxH: CGFloat = 22
+        let minH: CGFloat = 4
+        if thinking {
+            let wave = 0.5 + 0.5 * sin(t * 6 - Double(i) * 0.9)
+            return minH + (maxH * 0.6 - minH) * CGFloat(wave)
         }
-    }
-
-    private func core(at t: Double, level: CGFloat) -> some View {
-        let fill = AngularGradient(gradient: Brand.wave, center: .center, angle: .radians(t * 1.6))
-        let scale: CGFloat = 1 + level * 0.22
-        return ZStack {
-            Circle().fill(fill).frame(width: 32, height: 32).scaleEffect(scale)
-            Image(systemName: "mic.fill")
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(.white)
-        }
-    }
-}
-
-/// A spinning gradient arc around a soft wave while Whisper works.
-private struct ProcessingCore: View {
-    var body: some View {
-        TimelineView(.animation) { timeline in
-            spinner(angle: .radians(timeline.date.timeIntervalSinceReferenceDate * 5))
-        }
-    }
-
-    private func spinner(angle: Angle) -> some View {
-        let style = StrokeStyle(lineWidth: 2.5, lineCap: .round)
-        let gradient = AngularGradient(gradient: Brand.wave, center: .center)
-        return ZStack {
-            Circle().trim(from: 0, to: 0.3).stroke(gradient, style: style).rotationEffect(angle)
-                .frame(width: 36, height: 36)
-            Image(systemName: "waveform")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.9))
-        }
+        // A little independent wobble per bar so it looks alive even at a steady volume.
+        let wobble: CGFloat = 0.82 + 0.18 * CGFloat(sin(t * 9 + Double(i) * 1.7))
+        let idle: CGFloat = 0.18 + 0.06 * CGFloat(sin(t * 3 + Double(i)))
+        let amount: CGFloat = max(idle, min(1, level * 1.6) * VoiceBars.shape[i] * wobble)
+        return minH + (maxH - minH) * amount
     }
 }
 
@@ -210,7 +164,6 @@ private struct NoticeCaption: View {
             .padding(.vertical, 6)
             .background(Capsule().fill(Brand.inkDeep.opacity(0.9)))
             .overlay(Capsule().strokeBorder((warning ? Color.orange : Color.white).opacity(0.18), lineWidth: 1))
-            .padding(.bottom, -28)  // sit just above the circle, inside the ripple area
     }
 }
 
@@ -230,9 +183,9 @@ final class OverlayPanel {
 
     func showTranscribing() { present(.transcribing) }
 
+    /// The text is in: just get out of the way.
     func showDone(words: Int, sent: Bool) {
-        present(.done(words: words, sent: sent))
-        hide(after: 0.8)
+        hide()
     }
 
     func notice(_ text: String, symbol: String = "info.circle", warning: Bool = false, seconds: Double = 2.4) {
@@ -275,7 +228,7 @@ final class OverlayPanel {
 
     private func makePanel() -> NSPanel {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 190),
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 140),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true

@@ -39,7 +39,8 @@ enum FocusReader {
     }
 }
 
-/// Microphone, Accessibility (to paste) and Input Monitoring (to see the fn key).
+/// Microphone (to hear you) and Accessibility (to see your talk key and type the text).
+/// With Accessibility on, Bolo doesn't need Input Monitoring: macOS lets a trusted app watch keys.
 enum Permissions {
     static var microphone: AVAuthorizationStatus { AVCaptureDevice.authorizationStatus(for: .audio) }
 
@@ -58,7 +59,7 @@ enum Permissions {
 
     static func requestInputMonitoring() { _ = CGRequestListenEventAccess() }
 
-    static var allGranted: Bool { microphone == .authorized && accessibility && inputMonitoring }
+    static var allGranted: Bool { microphone == .authorized && accessibility }
 
     /// macOS remembers permissions per build of an app that isn't signed by a registered developer.
     /// After updating Bolo, the switch in System Settings can show "on" for the old copy while the
@@ -67,7 +68,6 @@ enum Permissions {
         guard let bundleID = Bundle.main.bundleIdentifier else { return }
         var services: [String] = []
         if !accessibility { services.append("Accessibility") }
-        if !inputMonitoring { services.append("ListenEvent") }
         for service in services {
             let task = Process()
             task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
@@ -78,7 +78,6 @@ enum Permissions {
             task.waitUntilExit()
         }
         if services.contains("Accessibility") { promptAccessibility() }
-        if services.contains("ListenEvent") { requestInputMonitoring() }
     }
 
     static func openSettings(_ pane: String) {
