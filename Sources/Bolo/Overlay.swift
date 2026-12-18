@@ -38,131 +38,104 @@ final class OverlayModel: ObservableObject {
 
 // MARK: - Views
 
-/// One small circle near the bottom of the screen with a live waveform inside: the bars move
-/// with your voice while you talk, and roll gently while Whisper works. Notices get a short
-/// caption above it.
+/// Just a coloured waveform near the bottom of the screen: no background, no circle.
+/// It follows your voice while you talk and rolls gently while Whisper works.
+/// Notices (like "Didn't catch that") show as a short caption instead.
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack {
             Spacer(minLength: 0)
-            if case .notice(let text, _, let warning) = model.phase {
-                NoticeCaption(text: text, warning: warning)
-                    .transition(.opacity.combined(with: .move(edge: .bottom)))
-            }
-            Bubble(model: model)
+            content
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .padding(.bottom, 18)
-        .scaleEffect(model.visible ? 1 : 0.6, anchor: .bottom)
+        .padding(.bottom, 20)
         .opacity(model.visible ? 1 : 0)
-        .animation(.spring(response: 0.3, dampingFraction: 0.75), value: model.visible)
-        .animation(.easeInOut(duration: 0.25), value: model.phase)
+        .scaleEffect(model.visible ? 1 : 0.85, anchor: .bottom)
+        .animation(.easeOut(duration: 0.2), value: model.visible)
+        .animation(.easeInOut(duration: 0.2), value: model.phase)
         .environment(\.colorScheme, .dark)
     }
-}
 
-private struct Bubble: View {
-    @ObservedObject var model: OverlayModel
-    static let size: CGFloat = 44
-
-    var body: some View {
-        ZStack {
-            Circle()
-                .fill(fill)
-                .overlay(Circle().strokeBorder(Color.white.opacity(0.22), lineWidth: 1))
-                .shadow(color: shadowColor.opacity(0.45), radius: 9, y: 2)
-                .shadow(color: .black.opacity(0.35), radius: 5, y: 3)
-            core
-        }
-        .frame(width: Bubble.size, height: Bubble.size)
-    }
-
-    private var fill: AnyShapeStyle {
-        switch model.phase {
-        case .listening, .transcribing: return AnyShapeStyle(Brand.gradient)
-        default: return AnyShapeStyle(Brand.inkDeep.opacity(0.92))
-        }
-    }
-
-    @ViewBuilder private var core: some View {
+    @ViewBuilder private var content: some View {
         switch model.phase {
         case .listening:
-            VoiceBars(model: model, thinking: false)
+            Waveform(model: model, thinking: false)
         case .transcribing:
-            VoiceBars(model: model, thinking: true)
-        case .notice(_, let symbol, let warning):
-            Image(systemName: symbol)
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(warning ? Color.orange : Brand.rose)
+            Waveform(model: model, thinking: true)
+        case .notice(let text, let symbol, let warning):
+            NoticeCaption(text: text, symbol: symbol, warning: warning)
         case .done, .hidden:
             EmptyView()
         }
     }
-
-    private var shadowColor: Color {
-        switch model.phase {
-        case .listening: return Brand.rose
-        case .transcribing: return Brand.violet
-        case .notice(_, _, let warning): return warning ? .orange : .black
-        default: return .clear
-        }
-    }
 }
 
-/// Five white bars. Listening: their height follows your voice. Thinking: a soft rolling wave.
-private struct VoiceBars: View {
+/// Bars in the brand gradient. Listening: the middle bar is your voice right now and older
+/// sound ripples out to the sides. Thinking: a soft wave rolls across.
+private struct Waveform: View {
     @ObservedObject var model: OverlayModel
     let thinking: Bool
-    static let shape: [CGFloat] = [0.45, 0.75, 1.0, 0.75, 0.45]
+    static let bars = 13
+    static let barWidth: CGFloat = 3.5
+    static let gap: CGFloat = 3
+    static let maxHeight: CGFloat = 30
 
     var body: some View {
         TimelineView(.animation) { timeline in
-            bars(at: timeline.date.timeIntervalSinceReferenceDate)
-        }
-    }
-
-    private func bars(at t: Double) -> some View {
-        let level: CGFloat = model.currentLevel
-        return HStack(spacing: 3) {
-            ForEach(0..<5, id: \.self) { i in
-                Capsule()
-                    .fill(Color.white)
-                    .frame(width: 3.5, height: height(for: i, t: t, level: level))
+            let t = timeline.date.timeIntervalSinceReferenceDate
+            Canvas { ctx, size in
+                draw(in: &ctx, size: size, t: t)
             }
         }
-        .frame(height: 24)
+        .frame(width: CGFloat(Waveform.bars) * (Waveform.barWidth + Waveform.gap) - Waveform.gap,
+               height: Waveform.maxHeight)
+        // A faint shadow so it stays visible on white pages too.
+        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
     }
 
-    private func height(for i: Int, t: Double, level: CGFloat) -> CGFloat {
-        let maxH: CGFloat = 22
-        let minH: CGFloat = 4
-        if thinking {
-            let wave = 0.5 + 0.5 * sin(t * 6 - Double(i) * 0.9)
-            return minH + (maxH * 0.6 - minH) * CGFloat(wave)
+    private func draw(in ctx: inout GraphicsContext, size: CGSize, t: Double) {
+        let history = model.history
+        let center = Waveform.bars / 2
+        let shading = GraphicsContext.Shading.linearGradient(
+            Brand.wave, startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
+        for i in 0..<Waveform.bars {
+            let h = height(bar: i, center: center, history: history, t: t, size: size)
+            let x = CGFloat(i) * (Waveform.barWidth + Waveform.gap)
+            let rect = CGRect(x: x, y: (size.height - h) / 2, width: Waveform.barWidth, height: h)
+            ctx.fill(Path(roundedRect: rect, cornerRadius: Waveform.barWidth / 2), with: shading)
         }
-        // A little independent wobble per bar so it looks alive even at a steady volume.
-        let wobble: CGFloat = 0.82 + 0.18 * CGFloat(sin(t * 9 + Double(i) * 1.7))
-        let idle: CGFloat = 0.18 + 0.06 * CGFloat(sin(t * 3 + Double(i)))
-        let amount: CGFloat = max(idle, min(1, level * 1.6) * VoiceBars.shape[i] * wobble)
-        return minH + (maxH - minH) * amount
+    }
+
+    private func height(bar i: Int, center: Int, history: [CGFloat], t: Double, size: CGSize) -> CGFloat {
+        let minH: CGFloat = Waveform.barWidth
+        let d = abs(i - center)
+        if thinking {
+            let wave: Double = 0.5 + 0.5 * sin(t * 6 - Double(i) * 0.6)
+            return minH + (size.height * 0.5 - minH) * CGFloat(wave)
+        }
+        let sample: CGFloat = history[max(0, history.count - 1 - d * 2)]
+        let envelope: CGFloat = 1 - CGFloat(d) / CGFloat(center + 2)
+        let idle: CGFloat = 0.08 + 0.04 * CGFloat(sin(t * 4 + Double(i) * 0.7))
+        let amount: CGFloat = min(1, max(idle, sample * 1.5 * envelope))
+        return minH + (size.height - minH) * amount
     }
 }
 
 private struct NoticeCaption: View {
     let text: String
+    let symbol: String
     let warning: Bool
 
     var body: some View {
-        Text(text)
+        Label(text, systemImage: symbol)
             .font(.system(size: 12, weight: .medium, design: .rounded))
             .foregroundStyle(.white.opacity(0.92))
             .lineLimit(2)
-            .multilineTextAlignment(.center)
             .padding(.horizontal, 12)
             .padding(.vertical, 6)
-            .background(Capsule().fill(Brand.inkDeep.opacity(0.9)))
+            .background(Capsule().fill(Brand.inkDeep.opacity(0.88)))
             .overlay(Capsule().strokeBorder((warning ? Color.orange : Color.white).opacity(0.18), lineWidth: 1))
     }
 }
@@ -228,7 +201,7 @@ final class OverlayPanel {
 
     private func makePanel() -> NSPanel {
         let panel = NSPanel(
-            contentRect: NSRect(x: 0, y: 0, width: 360, height: 140),
+            contentRect: NSRect(x: 0, y: 0, width: 360, height: 90),
             styleMask: [.borderless, .nonactivatingPanel],
             backing: .buffered,
             defer: true
