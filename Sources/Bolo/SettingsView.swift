@@ -52,11 +52,13 @@ struct SettingsView: View {
                     .padding(.horizontal, 28)
                     .padding(.top, 34)
                     .padding(.bottom, 28)
-                    .frame(maxWidth: .infinity, alignment: .topLeading)
+                    // Keep lines readable when the window is very wide or full screen.
+                    .frame(maxWidth: 860, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, alignment: .top)
             }
             .background(Color(nsColor: .windowBackgroundColor))
         }
-        .frame(width: 800, height: 580)
+        .frame(minWidth: 760, idealWidth: 880, maxWidth: .infinity, minHeight: 540, idealHeight: 640, maxHeight: .infinity)
         .tint(Brand.accent)
     }
 
@@ -315,23 +317,42 @@ private struct SetupCard: View {
                     symbol: "keyboard", title: "Input Monitoring", detail: "To notice when you hold your talk key.",
                     granted: Permissions.inputMonitoring && controller.hotkeyActive
                 ) {
+                    // macOS only shows its own prompt once, so always take you to the right switch too.
                     Permissions.requestInputMonitoring()
-                    if !controller.startHotkey() { Permissions.openSettings("Privacy_ListenEvent") }
+                    controller.refreshHotkey()
+                    Permissions.openSettings("Privacy_ListenEvent")
                 }
                 PermissionRow(
-                    symbol: "accessibility", title: "Accessibility", detail: "To type the text into the app you're using.",
+                    symbol: "accessibility", title: "Accessibility",
+                    detail: "To type the text into your app. Newer macOS calls it “Device Control and Data Access”.",
                     granted: Permissions.accessibility
                 ) {
                     Permissions.promptAccessibility()
                     Permissions.openSettings("Privacy_Accessibility")
                 }
+                Divider().padding(.vertical, 2)
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Bolo is switched on in System Settings but still shows Allow?")
+                            .font(.system(size: 12, weight: .medium))
+                        Text("That switch is for your previous copy of Bolo. macOS treats each update as a new app. Reset, then switch Bolo on again when macOS asks.")
+                            .font(.system(size: 11.5)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button("Reset and Ask Again") {
+                        Permissions.resetStale()
+                        if !Permissions.accessibility { Permissions.openSettings("Privacy_Accessibility") }
+                        else if !Permissions.inputMonitoring { Permissions.openSettings("Privacy_ListenEvent") }
+                        onChange()
+                    }
+                }
                 HStack {
-                    Text("Just granted something? macOS sometimes needs Bolo to restart.")
+                    Text("Just switched something on? macOS sometimes needs Bolo to restart.")
                         .font(.system(size: 11.5)).foregroundStyle(.secondary)
                     Spacer()
                     Button("Restart Bolo") { AppRelauncher.relaunch() }
                 }
-                .padding(.top, 4)
             }
         }
     }
@@ -432,7 +453,8 @@ private struct ShortcutPage: View {
                     Toggle("", isOn: $settings.playSounds).labelsHidden().toggleStyle(.switch)
                 }
                 Divider()
-                SettingRow(title: "Open Bolo at login") {
+                SettingRow(title: "Start Bolo automatically",
+                           detail: "Bolo opens by itself in the menu bar when you turn on or log in to your Mac, so your talk key always works.") {
                     Toggle("", isOn: $launchAtLogin).labelsHidden().toggleStyle(.switch)
                         .onChange(of: launchAtLogin) { _, on in LaunchAtLogin.set(on) }
                 }
@@ -551,7 +573,8 @@ private struct SpeechPage: View {
     @ObservedObject var settings = AppSettings.shared
 
     static let languages: [(String, String)] = [
-        ("en", "English"), ("auto", "Detect automatically"), ("es", "Spanish"), ("fr", "French"), ("de", "German"),
+        ("en+ur", "English + Roman Urdu"), ("en", "English only"), ("ur-roman", "Roman Urdu only"),
+        ("auto", "Any language (original script)"), ("es", "Spanish"), ("fr", "French"), ("de", "German"),
         ("it", "Italian"), ("pt", "Portuguese"), ("nl", "Dutch"), ("hi", "Hindi"), ("ur", "Urdu"), ("ar", "Arabic"),
         ("zh", "Chinese"), ("ja", "Japanese"), ("ko", "Korean"), ("ru", "Russian"), ("tr", "Turkish"),
     ]
@@ -574,7 +597,10 @@ private struct SpeechPage: View {
             }
 
             Card {
-                SettingRow(title: "Language", detail: "English is fastest. Other languages need the Best model.") {
+                SettingRow(title: "Language",
+                           detail: settings.language == "en+ur"
+                               ? "Speak English or Urdu; Bolo detects which, every time. Urdu is typed in Roman letters: “Ap kaise hain”."
+                               : "English only is fastest. Other languages need the Best model.") {
                     Picker("", selection: $settings.language) {
                         ForEach(Self.languages, id: \.0) { Text($0.1).tag($0.0) }
                     }
@@ -846,13 +872,28 @@ private struct TermChip: View {
 
 private struct HistoryPage: View {
     @ObservedObject var history = History.shared
+    @State private var search = ""
+    @State private var confirmClear = false
+
+    private var shown: [History.Entry] {
+        let q = search.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { return history.entries }
+        return history.entries.filter { $0.text.localizedCaseInsensitiveContains(q) || ($0.app ?? "").localizedCaseInsensitiveContains(q) }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack(alignment: .bottom) {
-                PageHeader(title: "History", subtitle: "Your last 20 dictations. Kept in memory only, gone when Bolo quits.")
-                Button("Clear") { history.clear() }.disabled(history.entries.isEmpty)
+                PageHeader(title: "History",
+                           subtitle: "Everything you've dictated, saved on this Mac. It stays through quitting, updates and reinstalls.")
+                Button("Clear All…") { confirmClear = true }.disabled(history.entries.isEmpty)
             }
+            .confirmationDialog("Delete all \(history.entries.count) dictations?", isPresented: $confirmClear) {
+                Button("Delete All", role: .destructive) { history.clear() }
+            } message: {
+                Text("This can't be undone.")
+            }
+
             if history.entries.isEmpty {
                 Card {
                     HStack(spacing: 10) {
@@ -860,9 +901,27 @@ private struct HistoryPage: View {
                         Text("Nothing yet. Hold your talk key and say something.").foregroundStyle(.secondary)
                     }
                 }
-            }
-            ForEach(history.entries) { entry in
-                HistoryRow(entry: entry)
+            } else {
+                HStack(spacing: 8) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("Search \(history.entries.count) dictations", text: $search).textFieldStyle(.plain)
+                    if !search.isEmpty {
+                        Button { search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary) }
+                            .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.primary.opacity(0.05)))
+
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    ForEach(shown) { entry in
+                        HistoryRow(entry: entry) { history.delete(entry) }
+                    }
+                }
+                if shown.isEmpty {
+                    Text("No dictations match “\(search)”.").font(.system(size: 12)).foregroundStyle(.secondary)
+                }
             }
         }
     }
@@ -870,26 +929,45 @@ private struct HistoryPage: View {
 
 private struct HistoryRow: View {
     let entry: History.Entry
+    let onDelete: () -> Void
     @State private var copied = false
+    @State private var hovering = false
 
     var body: some View {
         Card {
-            HStack(alignment: .top) {
+            HStack(alignment: .top, spacing: 10) {
                 Text(entry.text).font(.system(size: 13)).textSelection(.enabled)
-                Spacer()
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(entry.text, forType: .string)
-                    copied = true
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
-                } label: {
-                    Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 2) {
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(entry.text, forType: .string)
+                        copied = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { copied = false }
+                    } label: {
+                        Image(systemName: copied ? "checkmark" : "doc.on.doc")
+                            .frame(width: 26, height: 22)
+                    }
+                    .help("Copy")
+                    Button(action: onDelete) {
+                        Image(systemName: "trash")
+                            .foregroundStyle(hovering ? Color.red : Color.secondary)
+                            .frame(width: 26, height: 22)
+                    }
+                    .help("Delete this dictation")
+                    .onHover { hovering = $0 }
                 }
                 .buttonStyle(.borderless)
-                .help("Copy")
             }
-            Text("\(entry.app ?? "Unknown app") · \(entry.style.label) · \(entry.date.formatted(date: .omitted, time: .shortened))")
+            Text("\(entry.app ?? "Unknown app") · \(entry.style.label) · \(entry.date.formatted(date: .abbreviated, time: .shortened))")
                 .font(.system(size: 11)).foregroundStyle(.secondary)
+        }
+        .contextMenu {
+            Button("Copy") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(entry.text, forType: .string)
+            }
+            Button("Delete", role: .destructive, action: onDelete)
         }
     }
 }
@@ -910,13 +988,15 @@ private struct PrivacyPage: View {
                              text: "Bolo looks at each key press only to see if it's your talk key. It doesn't store or send what you type.")
                 PrivacyPoint(symbol: "text.cursor", title: "Learning names",
                              text: "After typing, Bolo peeks at that same text box for up to 45 seconds to see if you fixed a name. Only the corrected word is kept. Turn this off in Writing.")
+                PrivacyPoint(symbol: "clock.arrow.circlepath", title: "History stays on this Mac",
+                             text: "The text of each dictation (never the audio) is saved in Application Support › Bolo › history.jsonl so it survives updates. Delete any entry, or all of them, in History.")
                 PrivacyPoint(symbol: "doc.on.clipboard", title: "Clipboard",
                              text: "Bolo pastes through the clipboard and puts your previous clipboard back right after.")
             }
 
             Card(title: "Your data on disk") {
                 HStack {
-                    Text("Your vocabulary and the speech model are in Application Support › Bolo.")
+                    Text("Your history, vocabulary and the speech model are in Application Support › Bolo. Deleting the app leaves them; delete this folder to remove them.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                     Spacer()
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.support]) }

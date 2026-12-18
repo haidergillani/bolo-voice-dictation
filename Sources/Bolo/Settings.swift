@@ -18,6 +18,9 @@ enum AppPaths {
     }
 
     static var vocabulary: URL { support.appendingPathComponent("vocabulary.json") }
+    /// Every dictation, one JSON object per line. Lives outside the app, so updating or
+    /// reinstalling Bolo keeps it.
+    static var history: URL { support.appendingPathComponent("history.jsonl") }
 }
 
 struct WhisperModelOption: Identifiable, Hashable {
@@ -44,7 +47,8 @@ final class AppSettings: ObservableObject {
         didSet { if let data = try? JSONEncoder().encode(hotkey) { d.set(data, forKey: "hotkeyV2") } }
     }
     @Published var model: String { didSet { d.set(model, forKey: "model") } }
-    /// "en", "auto", or another Whisper language code.
+    /// "en", "en+ur" (English or Urdu, detected each time; Urdu is typed as Roman Urdu),
+    /// "ur-roman", "auto", or another Whisper language code.
     @Published var language: String { didSet { d.set(language, forKey: "language") } }
     @Published var polishWithAppleIntelligence: Bool { didSet { d.set(polishWithAppleIntelligence, forKey: "polish") } }
     @Published var learnFromEdits: Bool { didSet { d.set(learnFromEdits, forKey: "learnFromEdits") } }
@@ -62,7 +66,7 @@ final class AppSettings: ObservableObject {
     private init() {
         d.register(defaults: [
             "model": WhisperModelOption.all[0].id,
-            "language": "en",
+            "language": "en+ur",
             "polish": true,
             "learnFromEdits": true,
             "casualLowercase": false,
@@ -77,7 +81,13 @@ final class AppSettings: ObservableObject {
             hotkey = Hotkey.migrate(legacy: d.string(forKey: "hotkey") ?? "") ?? .fn
         }
         model = d.string(forKey: "model") ?? WhisperModelOption.all[0].id
-        language = d.string(forKey: "language") ?? "en"
+        language = d.string(forKey: "language") ?? "en+ur"
+        // Older versions defaulted to English only; switch once to English + Roman Urdu.
+        if !d.bool(forKey: "languageV2"), language == "en" {
+            language = "en+ur"
+            d.set(language, forKey: "language")
+        }
+        d.set(true, forKey: "languageV2")
         polishWithAppleIntelligence = d.bool(forKey: "polish")
         learnFromEdits = d.bool(forKey: "learnFromEdits")
         casualLowercase = d.bool(forKey: "casualLowercase")
@@ -139,24 +149,76 @@ final class VocabularyStore: ObservableObject {
     }
 }
 
-/// The last few things you dictated. Kept in memory only, never written to disk.
+/// Everything you've dictated, saved on this Mac in Application Support › Bolo › history.jsonl.
+/// It survives quitting, updating and reinstalling Bolo. Delete entries one by one or clear it all.
 final class History: ObservableObject {
     static let shared = History()
 
-    struct Entry: Identifiable {
-        let id = UUID()
+    struct Entry: Identifiable, Codable, Equatable {
+        var id = UUID()
         let date: Date
         let text: String
         let app: String?
         let style: WritingStyle
     }
 
+    /// Newest first.
     @Published private(set) var entries: [Entry] = []
 
-    func add(_ text: String, app: String?, style: WritingStyle) {
-        entries.insert(Entry(date: Date(), text: text, app: app, style: style), at: 0)
-        if entries.count > 20 { entries.removeLast(entries.count - 20) }
+    private let file = AppPaths.history
+    private let encoder: JSONEncoder = {
+        let e = JSONEncoder()
+        e.dateEncodingStrategy = .iso8601
+        return e
+    }()
+    private let decoder: JSONDecoder = {
+        let d = JSONDecoder()
+        d.dateDecodingStrategy = .iso8601
+        return d
+    }()
+
+    private init() {
+        guard let data = try? Data(contentsOf: file), let text = String(data: data, encoding: .utf8) else { return }
+        var loaded: [Entry] = []
+        for line in text.split(separator: "\n", omittingEmptySubsequences: true) {
+            if let entry = try? decoder.decode(Entry.self, from: Data(line.utf8)) { loaded.append(entry) }
+        }
+        entries = loaded.reversed()
     }
 
-    func clear() { entries.removeAll() }
+    func add(_ text: String, app: String?, style: WritingStyle) {
+        let entry = Entry(date: Date(), text: text, app: app, style: style)
+        entries.insert(entry, at: 0)
+        append(entry)
+    }
+
+    func delete(_ entry: Entry) {
+        entries.removeAll { $0.id == entry.id }
+        rewrite()
+    }
+
+    func clear() {
+        entries.removeAll()
+        try? FileManager.default.removeItem(at: file)
+    }
+
+    private func append(_ entry: Entry) {
+        guard var line = try? encoder.encode(entry) else { return }
+        line.append(0x0A)
+        if let handle = try? FileHandle(forWritingTo: file) {
+            defer { try? handle.close() }
+            _ = try? handle.seekToEnd()
+            try? handle.write(contentsOf: line)
+        } else {
+            try? line.write(to: file, options: .atomic)
+        }
+    }
+
+    private func rewrite() {
+        var data = Data()
+        for entry in entries.reversed() {
+            if let line = try? encoder.encode(entry) { data.append(line); data.append(0x0A) }
+        }
+        try? data.write(to: file, options: .atomic)
+    }
 }

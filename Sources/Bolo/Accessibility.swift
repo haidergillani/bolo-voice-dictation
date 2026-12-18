@@ -60,6 +60,27 @@ enum Permissions {
 
     static var allGranted: Bool { microphone == .authorized && accessibility && inputMonitoring }
 
+    /// macOS remembers permissions per build of an app that isn't signed by a registered developer.
+    /// After updating Bolo, the switch in System Settings can show "on" for the old copy while the
+    /// new one is still blocked. This forgets Bolo's old entries so macOS asks again for this copy.
+    static func resetStale() {
+        guard let bundleID = Bundle.main.bundleIdentifier else { return }
+        var services: [String] = []
+        if !accessibility { services.append("Accessibility") }
+        if !inputMonitoring { services.append("ListenEvent") }
+        for service in services {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            task.arguments = ["reset", service, bundleID]
+            task.standardOutput = FileHandle.nullDevice
+            task.standardError = FileHandle.nullDevice
+            try? task.run()
+            task.waitUntilExit()
+        }
+        if services.contains("Accessibility") { promptAccessibility() }
+        if services.contains("ListenEvent") { requestInputMonitoring() }
+    }
+
     static func openSettings(_ pane: String) {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(pane)") {
             NSWorkspace.shared.open(url)

@@ -120,14 +120,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SettingsRouter.shared.tab = tab
         if settingsWindow == nil {
             let view = SettingsView(controller: controller)
-            let window = NSWindow(contentViewController: NSHostingController(rootView: view))
+            let hosting = NSHostingController(rootView: view)
+            // Let the window grow past the view's ideal size (resizing and full screen).
+            hosting.sizingOptions = [.minSize]
+            let window = NSWindow(contentViewController: hosting)
             window.title = "Bolo"
-            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
             window.titlebarAppearsTransparent = true
             window.titleVisibility = .hidden
-            window.isMovableByWindowBackground = true
+            window.collectionBehavior.insert(.fullScreenPrimary)
             window.isReleasedWhenClosed = false
-            window.center()
+            window.setContentSize(NSSize(width: 880, height: 640))
+            if !window.setFrameUsingName("BoloSettings") { window.center() }
+            window.setFrameAutosaveName("BoloSettings")
             settingsWindow = window
         }
         NSApp.activate(ignoringOtherApps: true)

@@ -117,6 +117,16 @@ final class Transcriber: ObservableObject {
         return nil
     }
 
+    /// Whether the loaded model understands languages other than English.
+    var isMultilingual: Bool { !(loadedModel ?? "").hasSuffix(".en") }
+
+    /// Whisper's guess at the spoken language ("en", "ur", "hi"…), from the first 30 seconds.
+    func detectLanguage(_ samples: [Float]) async -> String? {
+        guard let whisper, isMultilingual else { return nil }
+        // (WhisperKit's method name has this spelling.)
+        return try? await whisper.detectLangauge(audioArray: samples).language
+    }
+
     func transcribe(_ samples: [Float], prompt: String?, language: String?) async throws -> String {
         guard let whisper else { throw TranscriberError.notReady }
         var options = DecodingOptions(

@@ -21,6 +21,9 @@ public struct DictationPipeline {
         public var casualLowercase = false
         /// Also treat a trailing "send it" as Enter.
         public var sendPhraseIsEnter = false
+        /// Whisper heard Urdu/Hindi: convert it to Roman Urdu and skip the English-only cleanup
+        /// (filler words like "so" mean something else in Urdu: "so jao").
+        public var romanUrdu = false
         public init() {}
     }
 
@@ -45,14 +48,15 @@ public struct DictationPipeline {
     }
 
     public func process(_ raw: String, style: WritingStyle) -> DictationResult {
-        var text = Normalizer.normalize(raw)
+        let urdu = options.romanUrdu
+        var text = Normalizer.normalize(urdu ? RomanUrdu.romanize(raw) : raw)
         let enter = EnterCommand.extract(text, sendPhraseEnabled: options.sendPhraseIsEnter)
         text = enter.text
-        if options.removeFillers { text = FillerRemover.remove(text) }
-        if options.applySelfCorrections { text = SelfCorrection.apply(text) }
+        if options.removeFillers && !urdu { text = FillerRemover.remove(text) }
+        if options.applySelfCorrections && !urdu { text = SelfCorrection.apply(text) }
         if options.spokenPunctuation { text = SpokenPunctuation.apply(text) }
         text = vocabulary.apply(to: text)
-        if options.formatLists { text = ListFormatter.apply(text) }
+        if options.formatLists && !urdu { text = ListFormatter.apply(text) }
         text = Finalizer.apply(text, style: style, casualLowercase: options.casualLowercase)
         return DictationResult(text: text, pressEnter: enter.pressEnter)
     }

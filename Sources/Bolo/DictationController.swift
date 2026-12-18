@@ -68,13 +68,18 @@ final class DictationController: ObservableObject {
     /// Called periodically from Settings: start the key listener once permitted, and upgrade it
     /// to one that can swallow normal keys once Accessibility is granted.
     func refreshHotkey() {
+        let input = Permissions.inputMonitoring, access = Permissions.accessibility
+        defer { hadInputMonitoring = input; hadAccessibility = access }
         if !hotkey.isRunning {
-            if Permissions.inputMonitoring || Permissions.accessibility { startHotkey() }
-        } else if !hotkey.canBlock, Permissions.accessibility {
+            if input || access { startHotkey() }
+        } else if (input && !hadInputMonitoring) || (access && !hadAccessibility) || (!hotkey.canBlock && access) {
+            // A permission was just granted: a listener made before that may see nothing.
             hotkey.restart()
             objectWillChange.send()
         }
     }
+    private var hadInputMonitoring = Permissions.inputMonitoring
+    private var hadAccessibility = Permissions.accessibility
 
     /// While you record a new talk key in Settings, don't start dictating.
     func pauseHotkey(_ paused: Bool) {
@@ -149,7 +154,7 @@ final class DictationController: ObservableObject {
         }
 
         let vocab = vocabulary.vocabulary
-        let language = settings.language == "auto" ? nil : settings.language
+        let (language, romanUrdu) = await chooseLanguage(for: samples)
         let raw: String
         do {
             raw = try await transcriber.transcribe(samples, prompt: vocab.whisperPrompt(), language: language)
@@ -165,10 +170,12 @@ final class DictationController: ObservableObject {
         }
 
         let style = StyleResolver.resolve(context, overrides: settings.styleOverrides)
-        let pipeline = DictationPipeline(vocabulary: vocab, options: settings.pipelineOptions)
+        var options = settings.pipelineOptions
+        options.romanUrdu = romanUrdu
+        let pipeline = DictationPipeline(vocabulary: vocab, options: options)
         var result = pipeline.process(raw, style: style)
 
-        if settings.polishWithAppleIntelligence,
+        if settings.polishWithAppleIntelligence, !romanUrdu,
            let polished = await Polisher.polish(result.text, style: style, vocabulary: vocab) {
             result.text = pipeline.finishPolished(polished, style: style)
         }
@@ -187,6 +194,23 @@ final class DictationController: ObservableObject {
             TextInserter.insert(spacedForInsertion(result.text), pressEnter: result.pressEnter)
             history.add(result.text, app: context.appName, style: style)
             if settings.learnFromEdits, !result.pressEnter { watcher.watch(inserted: result.text) }
+        }
+    }
+
+    /// Which language to ask Whisper for, and whether to turn the result into Roman Urdu.
+    /// Urdu is transcribed as Hindi (Devanagari), which spells out every vowel and so converts
+    /// to Roman Urdu far more reliably than Urdu script, where short vowels aren't written.
+    private func chooseLanguage(for samples: [Float]) async -> (String?, Bool) {
+        switch settings.language {
+        case "en+ur":
+            guard let detected = await transcriber.detectLanguage(samples) else { return ("en", false) }
+            return RomanUrdu.isUrduLike(language: detected) ? ("hi", true) : ("en", false)
+        case "ur-roman":
+            return ("hi", true)
+        case "auto":
+            return (nil, false)
+        default:
+            return (settings.language, false)
         }
     }
 

@@ -73,13 +73,19 @@ You can override any app in Settings → Writing.
 
 **Apple Intelligence polish (optional).** On macOS 26 with Apple Intelligence turned on, Bolo can run a second, on-device cleanup pass for smoother grammar and tone. If the model is unavailable, slow, or changes what you said, Bolo keeps its rule-based result.
 
-**Menu bar.** Paste Last Dictation, recent dictations (kept in memory only, gone when you quit), Settings.
+**English and Roman Urdu.** Speak English or Urdu and Bolo works out which, every time. Urdu comes out in Roman letters, the way you'd type it in a chat: "آپ کیسے ہیں" is typed as *Ap kaise hain*. You can switch to English only, Roman Urdu only, or any other language in Settings → Speech.
+
+**History.** Every dictation is saved on your Mac (text only, never audio) in `~/Library/Application Support/Bolo/history.jsonl`, so it survives quitting, updates and reinstalls. Search it, copy from it, or delete entries in Settings → History.
+
+**Menu bar.** Paste Last Dictation, recent dictations, Settings.
+
+**Updating Bolo.** Quit Bolo from the menu bar, replace the app, and open the new one. Because Bolo isn't signed by a registered Apple developer, macOS treats each update as a new app: if Settings still says *Allow…* for Input Monitoring or Accessibility even though Bolo looks switched on in System Settings, click **Reset and Ask Again** on Bolo's Home page and switch it on again.
 
 ## Privacy
 
 - Audio is recorded only while you hold the key, transcribed on-device, and thrown away.
 - No account, no analytics, no network calls except the one-time model download from Hugging Face.
-- Everything Bolo stores is in `~/Library/Application Support/Bolo/`: the speech model and your vocabulary (`vocabulary.json`).
+- Everything Bolo stores is in `~/Library/Application Support/Bolo/`: the speech model, your vocabulary (`vocabulary.json`) and your dictation history (`history.jsonl`, text only). Deleting the app leaves this folder; delete it too to remove everything.
 - The keyboard listener only compares key codes against your talk key; it never records what you type.
 - To paste, Bolo puts the text on the clipboard for a moment and then restores what was there.
 - The source is short and readable, and the release zip is built by GitHub Actions from this repo, so you can check what you run.
