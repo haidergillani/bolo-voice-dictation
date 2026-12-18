@@ -81,13 +81,14 @@ final class AppSettings: ObservableObject {
             hotkey = Hotkey.migrate(legacy: d.string(forKey: "hotkey") ?? "") ?? .fn
         }
         model = d.string(forKey: "model") ?? WhisperModelOption.all[0].id
-        language = d.string(forKey: "language") ?? "en+ur"
+        var savedLanguage = d.string(forKey: "language") ?? "en+ur"
         // Older versions defaulted to English only; switch once to English + Roman Urdu.
-        if !d.bool(forKey: "languageV2"), language == "en" {
-            language = "en+ur"
-            d.set(language, forKey: "language")
+        if !d.bool(forKey: "languageV2"), savedLanguage == "en" {
+            savedLanguage = "en+ur"
+            d.set(savedLanguage, forKey: "language")
         }
         d.set(true, forKey: "languageV2")
+        language = savedLanguage
         polishWithAppleIntelligence = d.bool(forKey: "polish")
         learnFromEdits = d.bool(forKey: "learnFromEdits")
         casualLowercase = d.bool(forKey: "casualLowercase")
