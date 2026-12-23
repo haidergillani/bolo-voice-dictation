@@ -30,6 +30,7 @@ func samples(_ path: String) throws -> [Float] {
     print(String(format: "loaded in %.1f s", Date().timeIntervalSince(loading)))
     RomanUrdu.warmUp()
 
+    var empty = 0
     for path in args.dropFirst(2) {
         let audio = try samples(path)
         let session = SpeechSession(transcriber: transcriber)
@@ -41,6 +42,8 @@ func samples(_ path: String) throws -> [Float] {
         let result = try await session.finish(audio)
         print(String(format: "%@\t%.1f s of speech\t%.2f s wait\t%@\t%@", (path as NSString).lastPathComponent,
                      Double(audio.count) / 16_000, Date().timeIntervalSince(released), result.hasUrdu ? "urdu" : "english", result.text))
+        if result.text.isEmpty { empty += 1 }
     }
+    if empty > 0 { print("\(empty) recordings came back empty"); exit(1) }
 }
 try await run()

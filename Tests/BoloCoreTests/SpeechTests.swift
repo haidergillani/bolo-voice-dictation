@@ -39,8 +39,20 @@ final class SpeechTests: XCTestCase {
 
     func testSilence() {
         XCTAssertTrue(SpeechSplitter.isSilent([]))
-        XCTAssertTrue(SpeechSplitter.isSilent(tone(2, 0.002)))
+        XCTAssertTrue(SpeechSplitter.isSilent(tone(2, 0.00002)))
+        XCTAssertTrue(SpeechSplitter.isSilent(tone(2, 0.003)), "steady hum")
         XCTAssertFalse(SpeechSplitter.isSilent(tone(1, 0.001) + tone(0.3, 0.02) + tone(1, 0.001)))
+        XCTAssertFalse(SpeechSplitter.isSilent(tone(0.4, 0.0001) + tone(1, 0.0015) + tone(0.3, 0.0001)), "a very soft voice")
+        // Room noise left over after the last word of a loud recording.
+        let room = tone(1, 0.012)
+        XCTAssertFalse(SpeechSplitter.isSilent(room))
+        XCTAssertTrue(SpeechSplitter.isSilent(room, loudest: 0.09))
+    }
+
+    func testSoftVoicesAreOnlyCutAtRealPauses() {
+        let soft = tone(9, 0.0015) + tone(0.5, 0.00005) + tone(3, 0.0015)
+        XCTAssertEqual(Double(SpeechSplitter.cut(soft) ?? 0) / 16_000, 9.25, accuracy: 0.1)
+        XCTAssertNil(SpeechSplitter.cut(tone(10, 0.0015)))
     }
 
     func testLongSpeechIsCoveredExactlyOnce() {

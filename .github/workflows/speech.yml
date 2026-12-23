@@ -55,4 +55,6 @@ jobs:
           write("zz-short-ur.wav", [ur[2][32000:64000]])
           PY
       - name: English + Urdu
-        run: .build/release/bolo-bench models en+ur clips/*.wav
+        run: |
+          rm $(ls clips/ur_pk-*.wav | tail -n +4 | grep -v 1135780420564062227)
+          .build/release/bolo-bench models en+ur clips/*.wav

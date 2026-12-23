@@ -75,8 +75,10 @@ public enum SpeechSplitter {
         guard samples.count >= minimum + pause * window else { return nil }
         let end = min(samples.count, maximum)
         let loud = loudness(samples, upTo: end)
-        guard let peak = loud.sorted().dropLast(loud.count / 20).last, peak > 0 else { return nil }
-        let quiet = max(0.0015, peak * 0.12)
+        let sorted = loud.sorted()
+        guard let peak = sorted.dropLast(loud.count / 20).last, peak > 0 else { return nil }
+        // Quiet compared with this voice in this room, not in absolute terms.
+        let quiet = max(peak * 0.12, min(sorted[loud.count / 10] * 1.5, peak * 0.25))
 
         // The longest pause wins; later ones win ties.
         var best: (start: Int, length: Int)?
@@ -114,16 +116,29 @@ public enum SpeechSplitter {
         return out
     }
 
-    /// True if nobody seems to have said anything.
-    public static func isSilent(_ samples: [Float]) -> Bool {
-        guard samples.count >= window else { return true }
+    /// The loudest tenth of a second.
+    public static func peak(_ samples: [Float]) -> Float { smoothed(samples).max() ?? 0 }
+
+    /// True if nobody seems to have said anything. Volume alone can't tell: a soft voice or a distant
+    /// microphone can be fainter than another room's hum. Speech rises and falls; hum stays level.
+    /// - Parameter loudest: the peak of the recording this is part of, if it's only a part.
+    public static func isSilent(_ samples: [Float], loudest: Float = 0) -> Bool {
+        let loud = smoothed(samples)
+        guard let peak = loud.max(), peak > 0.0004 else { return true }
+        guard peak < max(0.005, loudest * 0.15) else { return false }
+        let background = loud.sorted()[loud.count / 10]
+        return peak < background * 2
+    }
+
+    /// Loudness over every 100 ms.
+    private static func smoothed(_ samples: [Float]) -> [Float] {
         let loud = loudness(samples, upTo: samples.count)
-        let run = min(5, loud.count)  // 100 ms
-        return !(0...(loud.count - run)).contains { loud[$0..<($0 + run)].reduce(0, +) / Float(run) >= 0.005 }
+        guard loud.count >= 5 else { return [] }
+        return (0...(loud.count - 5)).map { loud[$0..<($0 + 5)].reduce(0, +) / 5 }
     }
 
     private static func loudness(_ samples: [Float], upTo end: Int) -> [Float] {
-        stride(from: 0, to: end - window + 1, by: window).map { i in
+        stride(from: 0, to: max(0, end - window + 1), by: window).map { i in
             var sum: Float = 0
             for j in i..<(i + window) { sum += samples[j] * samples[j] }
             return (sum / Float(window)).squareRoot()

@@ -17,6 +17,7 @@ public final class SpeechSession {
     private let transcriber: Transcriber
     private var parts: [Task<Transcriber.Utterance?, Error>] = []
     private var done = 0
+    private var loudest: Float = 0
 
     public init(transcriber: Transcriber) { self.transcriber = transcriber }
 
@@ -55,9 +56,11 @@ public final class SpeechSession {
     private func add(_ piece: [Float]) {
         let previous = parts.last
         let transcriber = transcriber
+        loudest = max(loudest, SpeechSplitter.peak(piece))
+        let isSilent = SpeechSplitter.isSilent(piece, loudest: loudest)
         parts.append(Task {
             let before = try? await previous?.value
-            guard !SpeechSplitter.isSilent(piece) else { return nil }
+            guard !isSilent else { return nil }
             return try await transcriber.transcribe(piece, after: before ?? nil)
         })
     }
