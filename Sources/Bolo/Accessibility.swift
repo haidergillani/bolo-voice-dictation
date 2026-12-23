@@ -5,8 +5,13 @@ import BoloCore
 
 /// Reads where you're typing (app, window title, text field) via the Accessibility API.
 enum FocusReader {
-    static func currentContext() -> AppContext {
-        guard let app = NSWorkspace.shared.frontmostApplication else { return AppContext() }
+    /// Another app that's busy can take seconds to answer. Don't let it hold Bolo up.
+    static func limitWaiting() {
+        AXUIElementSetMessagingTimeout(AXUIElementCreateSystemWide(), 0.25)
+    }
+
+    /// Asks the app for its window title, so call this away from the main thread.
+    static func context(of app: NSRunningApplication) -> AppContext {
         var title: String? = nil
         let axApp = AXUIElementCreateApplication(app.processIdentifier)
         if let window: AXUIElement = attribute(axApp, kAXFocusedWindowAttribute) {
@@ -28,11 +33,35 @@ enum FocusReader {
         return attribute(element, kAXValueAttribute)
     }
 
+    /// The character just before the cursor, without reading the whole document.
+    static func characterBeforeCursor() -> Character? {
+        guard let element = focusedElement(),
+              let selection: AXValue = attribute(element, kAXSelectedTextRangeAttribute) else { return nil }
+        var range = CFRange()
+        guard AXValueGetValue(selection, .cfRange, &range), range.location > 0 else { return nil }
+        var before = CFRange(location: range.location - 1, length: 1)
+        if let wanted = AXValueCreate(.cfRange, &before) {
+            var out: CFTypeRef?
+            if AXUIElementCopyParameterizedAttributeValue(
+                element, kAXStringForRangeParameterizedAttribute as CFString, wanted, &out) == .success,
+                let text = out as? String {
+                return text.last
+            }
+        }
+        // Some apps only offer the whole text.
+        guard let text = value(of: element) as NSString?, range.location <= text.length else { return nil }
+        return text.substring(with: NSRange(location: range.location - 1, length: 1)).last
+    }
+
     static func attribute<T>(_ element: AXUIElement, _ name: String) -> T? {
         var value: CFTypeRef?
         guard AXUIElementCopyAttributeValue(element, name as CFString, &value) == .success, let value else { return nil }
         if T.self == AXUIElement.self {
             guard CFGetTypeID(value) == AXUIElementGetTypeID() else { return nil }
+            return (value as! T)
+        }
+        if T.self == AXValue.self {
+            guard CFGetTypeID(value) == AXValueGetTypeID() else { return nil }
             return (value as! T)
         }
         return value as? T

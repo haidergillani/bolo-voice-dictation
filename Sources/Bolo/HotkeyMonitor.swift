@@ -11,25 +11,53 @@ import CoreGraphics
 ///   dictation, so shortcuts like ⌥← still work.
 /// - A normal key (F5, ⌃Space…) is swallowed while it's your talk key, so it doesn't
 ///   also type into the app. That needs Accessibility permission.
-final class HotkeyMonitor {
+///
+/// Every key you type passes through here, so it runs on its own thread: whatever Bolo is busy
+/// with, typing is never held up and your talk key is never missed.
+final class HotkeyMonitor: @unchecked Sendable {
     var onPress: (@MainActor () -> Void)?
     var onRelease: (@MainActor () -> Void)?
     var onCancel: (@MainActor () -> Void)?
 
-    var hotkey: Hotkey = .fn {
-        didSet { isDown = false }
+    // The settings and state below are used from both the main thread and the key thread.
+    private let lock = NSRecursiveLock()
+    private var _hotkey: Hotkey = .fn
+    private var _isPaused = false
+    private var isDown = false
+
+    var hotkey: Hotkey {
+        get { lock.withLock { _hotkey } }
+        set { lock.withLock { if isDown { cancel() }; _hotkey = newValue } }
     }
     /// While you're recording a new key in Settings.
-    var isPaused = false {
-        didSet { if isPaused { isDown = false } }
+    var isPaused: Bool {
+        get { lock.withLock { _isPaused } }
+        set { lock.withLock { if newValue, isDown { cancel() }; _isPaused = newValue } }
     }
 
     private var tap: CFMachPort?
     private var runLoopSource: CFRunLoopSource?
-    private(set) var isDown = false
     /// Whether the tap can swallow keys (needs Accessibility) or only listen.
     private(set) var canBlock = false
     private let ownPID = Int64(getpid())
+
+    /// A thread that does nothing but wait for key events.
+    private static let keyLoop: CFRunLoop = {
+        let ready = DispatchSemaphore(value: 0)
+        var loop: CFRunLoop?
+        let thread = Thread {
+            loop = CFRunLoopGetCurrent()
+            // A run loop with nothing in it would end straight away.
+            RunLoop.current.add(NSMachPort(), forMode: .common)
+            ready.signal()
+            while true { CFRunLoopRun() }
+        }
+        thread.name = "bolo.keys"
+        thread.qualityOfService = .userInteractive
+        thread.start()
+        ready.wait()
+        return loop!
+    }()
 
     var isRunning: Bool { tap != nil }
 
@@ -50,11 +78,12 @@ final class HotkeyMonitor {
                 callback: hotkeyTapCallback,
                 userInfo: refcon
             ) {
-                self.tap = tap
+                lock.withLock { self.tap = tap }
                 canBlock = option == .defaultTap
                 let source = CFMachPortCreateRunLoopSource(kCFAllocatorDefault, tap, 0)
                 runLoopSource = source
-                CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
+                CFRunLoopAddSource(Self.keyLoop, source, .commonModes)
+                CFRunLoopWakeUp(Self.keyLoop)
                 CGEvent.tapEnable(tap: tap, enable: true)
                 return true
             }
@@ -64,10 +93,13 @@ final class HotkeyMonitor {
 
     func stop() {
         if let tap { CGEvent.tapEnable(tap: tap, enable: false) }
-        if let runLoopSource { CFRunLoopRemoveSource(CFRunLoopGetMain(), runLoopSource, .commonModes) }
-        tap = nil
+        if let runLoopSource { CFRunLoopRemoveSource(Self.keyLoop, runLoopSource, .commonModes) }
+        if let tap { CFMachPortInvalidate(tap) }
         runLoopSource = nil
-        isDown = false
+        lock.withLock {
+            tap = nil
+            if isDown { cancel() }
+        }
         canBlock = false
     }
 
@@ -78,12 +110,19 @@ final class HotkeyMonitor {
     }
 
     fileprivate func reenable() {
-        if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+        lock.withLock {
+            if let tap { CGEvent.tapEnable(tap: tap, enable: true) }
+            // You may have let go while macOS wasn't passing keys on.
+            if isDown, !_hotkey.isPhysicallyDown { release() }
+        }
     }
 
     /// Returns true to swallow the event.
     fileprivate func handle(type: CGEventType, event: CGEvent) -> Bool {
-        guard !isPaused else { return false }
+        lock.lock()
+        defer { lock.unlock() }
+        let hotkey = _hotkey
+        guard !_isPaused else { return false }
         // Ignore keys Bolo itself sends (the ⌘V paste and Return).
         if event.getIntegerValueField(.eventSourceUnixProcessID) == ownPID { return false }
         let code = event.getIntegerValueField(.keyboardEventKeycode)

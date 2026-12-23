@@ -13,7 +13,7 @@ jobs:
   core-tests:
     name: Cleanup engine tests (Linux)
     runs-on: ubuntu-latest
-    container: swift:6.0-noble
+    container: swift:6.2-noble
     steps:
       - uses: actions/checkout@v4
       - run: swift test

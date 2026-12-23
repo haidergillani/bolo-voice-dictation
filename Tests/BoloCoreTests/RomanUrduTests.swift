@@ -35,6 +35,32 @@ final class RomanUrduTests: XCTestCase {
         XCTAssertEqual(r("کل"), "kal")
     }
 
+    func testMainOrMein() {
+        XCTAssertEqual(r("میں کل آفس میں تھا"), "main kal office mein tha")
+        XCTAssertEqual(r("آج میں گھر میں ہوں"), "aaj main ghar mein hoon")
+        XCTAssertEqual(r("میں نے کام کیا ہے"), "maine kaam kiya hai")
+        XCTAssertEqual(r("یہ کیا ہے؟"), "ye kya hai?")
+        XCTAssertEqual(r("کیا حال ہے؟"), "kya haal hai?")
+        XCTAssertEqual(r("اس نے مجھے بتایا"), "us ne mujhe bataya")
+        XCTAssertEqual(r("اس طرح کرو"), "is tarah karo")
+    }
+
+    func testEnglishInsideUrdu() {
+        XCTAssertEqual(r("میٹنگ کی پریزنٹیشن بھیج دو"), "meeting ki presentation bhej do")
+        XCTAssertEqual(r("مجھے ای میل کر دو"), "mujhe email kar do")
+        XCTAssertEqual(r("کل ڈیڈلائن ہے، پراجیکٹ اپڈیٹ کرو"), "kal deadline hai, project update karo")
+        XCTAssertEqual(r("میں office میں ہوں"), "main office mein hoon")
+        XCTAssertEqual(r("دو میٹنگز ہیں"), "do meetings hain")
+    }
+
+    func testUnlistedUrduWordsStayReadable() {
+        for word in ["بلغارین", "چھپنا", "اندردخش"] {
+            let out = r(word)
+            XCTAssertFalse(RomanUrdu.needsRomanizing(out), out)
+            XCTAssertNil(out.range(of: "[^aeiou]{5}", options: .regularExpression), out)
+        }
+    }
+
     func testLeavesLatinAlone() {
         XCTAssertEqual(r("Ena ko message karo"), "Ena ko message karo")
         XCTAssertFalse(RomanUrdu.needsRomanizing("hello there"))
@@ -51,8 +77,5 @@ final class RomanUrduTests: XCTestCase {
     }
 
     func testLanguageRouting() {
-        XCTAssertTrue(RomanUrdu.isUrduLike(language: "ur"))
-        XCTAssertTrue(RomanUrdu.isUrduLike(language: "hi"))
-        XCTAssertFalse(RomanUrdu.isUrduLike(language: "en"))
     }
 }

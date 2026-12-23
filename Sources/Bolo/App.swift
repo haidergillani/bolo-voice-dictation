@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import ServiceManagement
 import SwiftUI
+import BoloSpeech
 
 @main
 enum BoloMain {
@@ -30,6 +31,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         statusItem.menu = menu
         NSApp.mainMenu = makeMainMenu()
 
+        controller.onNeedsAttention = { [weak self] in self?.openSettings(tab: .home) }
         controller.start()
         // @Published fires before the value changes, so use the value it hands us.
         controller.$phase.sink { [weak self] phase in self?.updateIcon(phase) }.store(in: &cancellables)
@@ -83,7 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSWind
         } else if controller.transcriber.isReady {
             status = "Hold \(settings.hotkey.displayName) and talk"
         } else {
-            status = controller.transcriber.state.label
+            status = controller.transcriber.statusText
         }
         let statusItem = NSMenuItem(title: status, action: nil, keyEquivalent: "")
         statusItem.isEnabled = false

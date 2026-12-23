@@ -1,0 +1,58 @@
+# Runs the real speech engines on public recordings (Google's FLEURS) on an Apple Silicon Mac.
+# Only when a commit message contains "[bench]": it downloads over a gigabyte of models.
+# These Macs are virtual and have no Neural Engine, so the times are far slower than yours.
+name: Speech check
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  speech:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[bench]')
+    runs-on: macos-15
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest Xcode on the runner
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          xcodebuild -version
+      - name: Build
+        run: swift build -c release --product bolo-bench
+      - name: Get recordings
+        run: |
+          mkdir -p clips && cd clips
+          for l in en_us ur_pk; do
+            # Only the start of each archive; tar complains about the cut, which is fine.
+            curl -s "https://storage.googleapis.com/xtreme_translations/FLEURS102/$l.tar.gz" | head -c 60000000 | tar xz 2>/dev/null || true
+            ls $l/audio/*/*.wav | sort | head -8 | while read -r f; do cp "$f" "$l-$(basename "$f")"; done
+          done
+          ls
+          # One long recording that switches language, and one two-second piece of each.
+          python3 - <<'PY'
+          import array, glob, wave
+          def read(p):  # 32-bit float WAV at 16 kHz, which Python's wave module can't open
+              raw = open(p, "rb").read()
+              at = raw.index(b"data") + 8
+              return array.array("f", raw[at:at + (len(raw) - at) // 4 * 4])
+          def write(p, parts):
+              out = array.array("h")
+              for i, x in enumerate(parts):
+                  if i: out.extend([0] * 8000)
+                  out.extend(int(max(-1, min(1, v)) * 32767) for v in x)
+              with wave.open(p, "wb") as w:
+                  w.setnchannels(1); w.setsampwidth(2); w.setframerate(16000); w.writeframes(out.tobytes())
+          en = [read(p) for p in sorted(glob.glob("en_us-*.wav"))[:3]]
+          ur = [read(p) for p in sorted(glob.glob("ur_pk-*.wav"))[:3]]
+          write("zz-switching.wav", [en[0], ur[0], en[1]])
+          write("zz-long-english.wav", en)
+          write("zz-short-en.wav", [en[2][32000:64000]])
+          write("zz-short-ur.wav", [ur[2][32000:64000]])
+          PY
+      - name: English + Urdu
+        run: .build/release/bolo-bench models en+ur clips/*.wav

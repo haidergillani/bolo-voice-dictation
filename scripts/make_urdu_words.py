@@ -1,0 +1,137 @@
+#!/usr/bin/env python3
+"""Builds Sources/UrduWords/UrduWords.swift, the word lists Bolo uses to write Roman Urdu.
+
+    python3 scripts/make_urdu_words.py <dakshina ur folder> <en_50k.txt> <cmudict.dict>
+
+Sources (see Sources/UrduWords/LICENSE.md):
+  Dakshina       https://github.com/google-research-datasets/dakshina            CC BY-SA 4.0
+  FrequencyWords https://github.com/hermitdave/FrequencyWords (content/2018/en)  CC BY-SA 4.0
+  CMUdict        https://github.com/cmusphinx/cmudict                            BSD-style
+"""
+import collections
+import re
+import sys
+from pathlib import Path
+
+LATIN = re.compile(r"[a-z][a-z'\-]*")
+EDGES = re.compile(r"^[^\w\u0600-\u06ff]+|[^\w\u0600-\u06ff]+$")
+
+
+def norm(w):
+    """Same spelling clean-up as UrduScript.normalize in Swift."""
+    w = re.sub("[\u064b-\u0652\u0670\u0654\u0610-\u061a\u200c-\u200f]", "", w)
+    for a, b in ("يی", "ىی", "كک", "هہ", "ۂہ", "أا", "إا", "ةہ", "ۃہ"):
+        w = w.replace(a, b)
+    return w
+
+
+def sound(r):
+    """Spellings that sound alike share this key: jaata / jata, theek / thik."""
+    for a, b in (("ee", "i"), ("oo", "u"), ("aa", "a"), ("w", "v"), ("q", "k"), ("ai", "e"), ("ay", "e"),
+                 ("ey", "e"), ("ei", "e"), ("au", "o"), ("ie", "i"), ("y", "i")):
+        r = r.replace(a, b)
+    return re.sub(r"(.)\1+", r"\1", r)
+
+
+def syllables(r):
+    return len(re.findall(r"[aeiou]+", r))
+
+
+def urdu_words(folder):
+    counts = collections.defaultdict(collections.Counter)
+    in_sentences = collections.Counter()
+    for line in open(folder / "romanized/ur.romanized.rejoined.aligned.tsv", encoding="utf-8"):
+        p = line.rstrip("\n").split("\t")
+        if len(p) != 2:
+            continue
+        native = norm(EDGES.sub("", re.sub("[۔،؟؛]", "", p[0])))
+        roman = EDGES.sub("", p[1]).lower()
+        if native and " " not in native and LATIN.fullmatch(roman):
+            counts[native][roman] += 1
+            in_sentences[native] += 1
+    for part in ("train", "dev", "test"):
+        for line in open(folder / f"lexicons/ur.translit.sampled.{part}.tsv", encoding="utf-8"):
+            native, roman, n = line.rstrip("\n").split("\t")
+            native = norm(native)
+            if " " not in native and LATIN.fullmatch(roman):
+                counts[native][roman] += int(n) * (0.3 if native in in_sentences else 1)
+    out = {}
+    for native, variants in counts.items():
+        if not re.fullmatch(r"[\u0620-\u06d3]+", native):
+            continue
+        # The most common pronunciation, then the spelling people actually text: "jata", not "jaata".
+        groups = collections.Counter()
+        for r, n in variants.items():
+            groups[sound(r)] += n
+        best = groups.most_common(1)[0][0]
+        same = {r: n for r, n in variants.items() if sound(r) == best}
+        top = max(same.values())
+        usable = [r for r, n in same.items() if n >= 0.25 * top]
+        if syllables(best) > 1:
+            usable.sort(key=lambda r: (len(re.findall("aa", r)), -same[r], r))
+        else:
+            usable.sort(key=lambda r: (-same[r], r))
+        out[native] = usable[0].strip("-'")
+    return out
+
+
+CONSONANTS = dict(B="ب", CH="چ", D="ڈ", DH="د", F="ف", G="گ", HH="ہ", JH="ج", K="ک", L="ل", M="م", N="ن", NG="نگ",
+                  P="پ", R="ر", S="س", SH="ش", T="ٹ", TH="تھ", V="و", W="و", Y="ی", Z="ز", ZH="ژ")
+MIDDLE = dict(AA="ا", AE="ی", AH="", AO="ا", AW="او", AY="ائی", EH="ی", ER="ر", EY="ی", IH="", IY="ی", OW="و",
+              OY="وائے", UH="", UW="و")
+FIRST = dict(IY="ای", UW="او", AA="آ", AO="آ", EY="ای", AY="آئی", AW="آو", OW="او", OY="آئے", ER="ار", EH="ای")
+LAST = dict(AH="ا", ER="ر", IY="ی", EY="ے", OW="و", UW="و", AY="ائی", AW="او")
+
+
+def in_urdu_letters(phones):
+    out = ""
+    for i, p in enumerate(phones):
+        p = p.rstrip("012")
+        if p in CONSONANTS:
+            out += CONSONANTS[p]
+        elif i == 0:
+            out += FIRST.get(p, "ا")
+        elif i == len(phones) - 1:
+            out += LAST.get(p, MIDDLE[p] or "ا")
+        else:
+            out += MIDDLE[p]
+    return out
+
+
+def english_words(freq_file, cmu_file, limit=12000):
+    phones = {}
+    for line in open(cmu_file, encoding="utf-8"):
+        p = line.split("#")[0].split()
+        if p and "(" not in p[0]:
+            phones[p[0]] = p[1:]
+    out = []
+    for line in open(freq_file, encoding="utf-8"):
+        w = line.split()[0]
+        if w in phones and len(w) > 2 and w.isalpha() and w.isascii():
+            out.append((in_urdu_letters(phones[w]), w))
+            if len(out) == limit:
+                break
+    return out
+
+
+def main():
+    folder, freq, cmu = (Path(a) for a in sys.argv[1:4])
+    urdu = urdu_words(folder)
+    english = english_words(freq, cmu)
+    target = Path(__file__).resolve().parent.parent / "Sources/UrduWords/UrduWords.swift"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with open(target, "w", encoding="utf-8") as f:
+        f.write("// Generated by scripts/make_urdu_words.py. Data licence: see LICENSE.md in this folder.\n\n")
+        f.write("public enum UrduWords {\n")
+        f.write("    /// Urdu word, space, how people type it in Roman letters. One per line.\n")
+        f.write('    public static let urdu: StaticString = """\n')
+        f.writelines(f"{n} {r}\n" for n, r in sorted(urdu.items()))
+        f.write('"""\n\n    /// How an English word would be written in Urdu letters, space, the word. Most common first.\n')
+        f.write('    public static let english: StaticString = """\n')
+        f.writelines(f"{u} {w}\n" for u, w in english)
+        f.write('"""\n}\n')
+    print(f"{len(urdu)} Urdu words, {len(english)} English words, {target.stat().st_size // 1024} KB")
+
+
+if __name__ == "__main__":
+    main()

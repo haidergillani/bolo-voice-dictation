@@ -3,38 +3,41 @@ import Foundation
 /// Turns Urdu/Hindi speech that Whisper wrote in Devanagari or Urdu (Nastaliq) script into
 /// Roman Urdu, the way people type it in chats: "आप कैसे हैं" → "ap kaise hain".
 ///
-/// Bolo asks Whisper for Devanagari when you speak Urdu, because Devanagari writes every vowel
-/// and so converts to Roman letters reliably. Urdu script is handled too, as a fallback, using
-/// a word list plus letter rules (Urdu script usually leaves short vowels out).
+/// Bolo has Whisper write Urdu in Urdu script: on real recordings that is both more accurate and
+/// about twice as fast as Devanagari. Urdu script leaves short vowels out, so `UrduScript` reads it
+/// with a large word list. Devanagari, which Whisper sometimes switches to, is handled by rules.
 public enum RomanUrdu {
-    /// Whisper language codes that are really "Urdu/Hindi speech" for someone who speaks Urdu.
-    /// Language detection on short clips often mixes these up with neighbours like Punjabi.
-    public static let urduLikeLanguages: Set<String> = ["ur", "hi", "pa", "sd", "ne", "mr", "gu", "bn", "fa", "ar", "ps"]
-
-    public static func isUrduLike(language: String) -> Bool {
-        urduLikeLanguages.contains(language.lowercased())
-    }
-
     /// True if the text has any Devanagari or Arabic-script letters to convert.
     public static func needsRomanizing(_ text: String) -> Bool {
         text.unicodeScalars.contains { isDevanagari($0) || isArabicScript($0) }
     }
 
+    /// Loads the word lists ahead of time so the first dictation isn't slowed down by it.
+    public static func warmUp() { _ = UrduScript.romanize(["سلام"]) }
+
     public static func romanize(_ text: String) -> String {
-        var out = ""
+        enum Piece { case urdu(String), other(String) }
+        var pieces: [Piece] = []
         var word: [Unicode.Scalar] = []
         var wordIsArabic = false
 
+        func add(_ s: String) {
+            if case .other(let last)? = pieces.last { pieces[pieces.count - 1] = .other(last + s) } else { pieces.append(.other(s)) }
+        }
         func flush() {
             guard !word.isEmpty else { return }
-            out += wordIsArabic ? Arabic.romanize(word) : Devanagari.romanize(word)
+            if wordIsArabic {
+                pieces.append(.urdu(String(String.UnicodeScalarView(word))))
+            } else {
+                add(Devanagari.romanize(word))
+            }
             word.removeAll()
         }
 
         for s in text.unicodeScalars {
             if let p = punctuation[s] {
                 flush()
-                out += p
+                add(p)
             } else if isDevanagari(s) || isArabicScript(s) || s == "\u{200C}" || s == "\u{200D}" {
                 let arabic = isArabicScript(s)
                 if !word.isEmpty, (s != "\u{200C}" && s != "\u{200D}"), arabic != wordIsArabic { flush() }
@@ -42,10 +45,33 @@ public enum RomanUrdu {
                 word.append(s)
             } else {
                 flush()
-                out.unicodeScalars.append(s)
+                add(String(Character(s)))
             }
         }
         flush()
+
+        // Urdu words are converted a phrase at a time: some can only be read from their neighbours.
+        var out = ""
+        var i = 0
+        while i < pieces.count {
+            switch pieces[i] {
+            case .other(let s):
+                out += s
+                i += 1
+            case .urdu(let first):
+                var phrase = [first]
+                i += 1
+                while i + 1 < pieces.count, case .other(let gap) = pieces[i], !gap.isEmpty, gap.allSatisfy({ $0 == " " }),
+                      case .urdu(let next) = pieces[i + 1] {
+                    phrase.append(next)
+                    i += 2
+                }
+                let startsClause = out.last(where: { !$0.isWhitespace }).map { !$0.isLetter && !$0.isNumber } ?? true
+                var question = false
+                if i < pieces.count, case .other(let after) = pieces[i] { question = after.hasPrefix("?") }
+                out += UrduScript.romanize(phrase, startsClause: startsClause, isQuestion: question).joined(separator: " ")
+            }
+        }
         return out
     }
 
@@ -254,78 +280,6 @@ enum Devanagari {
                 out += ["p", "ph", "b", "bh", "m"].contains(next) ? "m" : "n"
             }
             if syl.visarga { out += "h" }
-        }
-        return out
-    }
-}
-
-// MARK: - Urdu (Arabic script)
-
-enum Arabic {
-    static let words: [String: String] = [
-        "آپ": "ap", "تم": "tum", "تو": "tu", "ہم": "hum", "میں": "main", "میرا": "mera", "میری": "meri", "میرے": "mere",
-        "تیرا": "tera", "تیری": "teri", "تیرے": "tere", "ہمارا": "hamara", "ہماری": "hamari", "ہمارے": "hamare",
-        "تمہارا": "tumhara", "تمہاری": "tumhari", "تمہارے": "tumhare", "آپکا": "apka", "آپکی": "apki", "آپکے": "apke",
-        "مجھے": "mujhe", "مجھ": "mujh", "تمہیں": "tumhein", "ہمیں": "humein", "انہیں": "unhein", "میں نے": "maine",
-        "یہ": "ye", "وہ": "woh", "ہے": "hai", "ہیں": "hain", "ہوں": "hoon", "ہو": "ho", "تھا": "tha", "تھی": "thi",
-        "تھے": "the", "نہیں": "nahi", "نا": "na", "نہ": "na", "کیا": "kya", "کیوں": "kyun", "کیسے": "kaise",
-        "کیسا": "kaisa", "کیسی": "kaisi", "کہاں": "kahan", "یہاں": "yahan", "وہاں": "wahan", "کب": "kab", "کون": "kon",
-        "اور": "aur", "بھی": "bhi", "ہی": "hi", "کہ": "ke", "کی": "ki", "کا": "ka", "کے": "ke", "کو": "ko", "سے": "se",
-        "پر": "par", "لیکن": "lekin", "مگر": "magar", "اگر": "agar", "جب": "jab", "تب": "tab", "اچھا": "acha",
-        "اچھی": "achi", "اچھے": "ache", "ٹھیک": "theek", "ہاں": "haan", "جی": "ji", "شکریہ": "shukriya", "بہت": "bohat",
-        "کچھ": "kuch", "سب": "sab", "ابھی": "abhi", "کبھی": "kabhi", "آج": "aaj", "کل": "kal", "یار": "yaar",
-        "بھائی": "bhai", "بہن": "behan", "اللہ": "Allah", "انشاءاللہ": "inshallah", "ماشاءاللہ": "mashallah",
-        "خدا": "khuda", "سلام": "salam", "ضرور": "zaroor", "ضرورت": "zaroorat", "شاید": "shayad", "وقت": "waqt",
-        "صرف": "sirf", "پھر": "phir", "بس": "bas", "چلو": "chalo", "رہا": "raha", "رہی": "rahi", "رہے": "rahe",
-        "گیا": "gaya", "گئی": "gayi", "گئے": "gaye", "کیا ہے": "kya hai", "دیا": "diya", "لیا": "liya", "کر": "kar",
-        "کرو": "karo", "کریں": "karen", "کرنا": "karna", "ہوگا": "hoga", "ہوگی": "hogi", "سکتا": "sakta",
-        "سکتی": "sakti", "سکتے": "sakte", "والا": "wala", "والی": "wali", "والے": "wale", "اس": "is", "اسے": "use",
-        "ان": "in", "لئے": "liye", "لیے": "liye", "کیونکہ": "kyunke", "مطلب": "matlab", "یعنی": "yani",
-        "بالکل": "bilkul", "زیادہ": "zyada", "تھوڑا": "thora", "دوست": "dost", "گھر": "ghar", "کام": "kaam",
-        "بات": "baat", "پتا": "pata", "پتہ": "pata", "چاہیے": "chahiye", "میٹنگ": "meeting",
-    ]
-
-    static let letters: [Unicode.Scalar: String] = [
-        "ب": "b", "پ": "p", "ت": "t", "ٹ": "t", "ث": "s", "ج": "j", "چ": "ch", "ح": "h", "خ": "kh", "د": "d",
-        "ڈ": "d", "ذ": "z", "ر": "r", "ڑ": "r", "ز": "z", "ژ": "zh", "س": "s", "ش": "sh", "ص": "s", "ض": "z",
-        "ط": "t", "ظ": "z", "غ": "gh", "ف": "f", "ق": "q", "ک": "k", "ك": "k", "گ": "g", "ل": "l", "م": "m",
-        "ن": "n", "ں": "n", "ھ": "h", "ة": "a",
-    ]
-
-    static func romanize(_ scalars: [Unicode.Scalar]) -> String {
-        let marks: Set<Unicode.Scalar> = ["\u{064B}", "\u{064C}", "\u{064D}", "\u{0651}", "\u{0652}", "\u{0670}", "\u{0654}", "\u{200C}", "\u{200D}"]
-        let bare = scalars.filter { !marks.contains($0) && !["\u{064E}", "\u{0650}", "\u{064F}"].contains($0) }
-        if let known = words[String(String.UnicodeScalarView(bare))] { return known }
-
-        var out = ""
-        let n = scalars.count
-        var hasVowel = false
-        for (i, s) in scalars.enumerated() {
-            let first = out.isEmpty
-            let last = i == n - 1
-            switch s {
-            case "ا", "أ", "إ": out += "a"; hasVowel = true
-            case "آ": out += "aa"; hasVowel = true
-            case "ع": if first { out += "a"; hasVowel = true }
-            case "و": if first { out += "w" } else { out += "o"; hasVowel = true }
-            case "ی", "ي", "ى":
-                if first { out += "y" } else if last { out += "i"; hasVowel = true } else { out += "e"; hasVowel = true }
-            case "ے": out += "e"; hasVowel = true
-            case "ئ": out += "i"; hasVowel = true
-            case "ہ", "ه":
-                if last && !first { out += "a"; hasVowel = true } else { out += "h" }
-            case "\u{064E}": out += "a"; hasVowel = true   // zabar
-            case "\u{0650}": out += "i"; hasVowel = true   // zer
-            case "\u{064F}": out += "u"; hasVowel = true   // pesh
-            case "\u{0651}": if let c = out.last { out.append(c) }  // shadda doubles
-            case "ء", "\u{0654}", "\u{0652}", "\u{0670}", "\u{200C}", "\u{200D}": break
-            default:
-                if let l = letters[s] { out += l } else { out.unicodeScalars.append(s) }
-            }
-        }
-        // Urdu often leaves short vowels unwritten; "کل" should at least read "kal", not "kl".
-        if !hasVowel, out.count > 1, let firstLetter = letters[scalars[0]] {
-            out = firstLetter + "a" + out.dropFirst(firstLetter.count)
         }
         return out
     }

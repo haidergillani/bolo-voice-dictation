@@ -2,10 +2,33 @@ import AppKit
 import Carbon.HIToolbox
 
 /// Types text wherever the cursor is by pasting it, then puts your clipboard back.
+@MainActor
 enum TextInserter {
+    /// Your clipboard, waiting to be put back after a paste.
+    private static var pending: (saved: Snapshot, changeCount: Int, work: DispatchWorkItem)?
+    /// Your clipboard, read while you were talking so it costs no time when you let go.
+    private static var early: (saved: Snapshot, changeCount: Int)?
+
+    /// Call while recording.
+    static func prepare() {
+        let pasteboard = NSPasteboard.general
+        guard pending == nil, early?.changeCount != pasteboard.changeCount else { return }
+        early = (snapshot(pasteboard), pasteboard.changeCount)
+    }
+
     static func insert(_ text: String, pressEnter: Bool) {
         let pasteboard = NSPasteboard.general
-        let saved = snapshot(pasteboard)
+        let saved: Snapshot
+        if let pending, pending.changeCount == pasteboard.changeCount {
+            // The previous dictation is still on the clipboard: keep what was there before it.
+            pending.work.cancel()
+            saved = pending.saved
+        } else if let early, early.changeCount == pasteboard.changeCount {
+            saved = early.saved
+        } else {
+            saved = snapshot(pasteboard)
+        }
+        early = nil
 
         pasteboard.clearContents()
         let item = NSPasteboardItem()
@@ -20,16 +43,21 @@ enum TextInserter {
 
         if pressEnter {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
-                postKey(CGKeyCode(kVK_Return), flags: [])
+                MainActor.assumeIsolated { postKey(CGKeyCode(kVK_Return), flags: []) }
             }
         }
 
         // Give the target app time to read the clipboard before restoring it.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
-            // If something else was copied meanwhile, leave it alone.
-            guard pasteboard.changeCount == changeCount else { return }
-            restore(saved, to: pasteboard)
+        let work = DispatchWorkItem {
+            MainActor.assumeIsolated {
+                pending = nil
+                // If something else was copied meanwhile, leave it alone.
+                guard pasteboard.changeCount == changeCount else { return }
+                restore(saved, to: pasteboard)
+            }
         }
+        pending = (saved, changeCount, work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6, execute: work)
     }
 
     static func pressReturn() {

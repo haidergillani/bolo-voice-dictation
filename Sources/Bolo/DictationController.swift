@@ -2,8 +2,11 @@ import AppKit
 import ApplicationServices
 import Combine
 import BoloCore
+import BoloSpeech
 
-/// Hold the key → record → Whisper → clean up → type it where your cursor is.
+/// Hold the key → record (and transcribe as you go) → clean up → type it where your cursor is.
+///
+/// You can start the next dictation while the last one is still being finished; they're typed in order.
 @MainActor
 final class DictationController: ObservableObject {
     enum Phase: Equatable { case idle, recording, processing }
@@ -14,16 +17,31 @@ final class DictationController: ObservableObject {
     let settings = AppSettings.shared
     let vocabulary = VocabularyStore.shared
     let history = History.shared
-    let transcriber = Transcriber()
+    let transcriber = Transcriber(modelsFolder: AppPaths.models)
     let overlay = OverlayPanel()
 
     private let hotkey = HotkeyMonitor()
     private let recorder = AudioRecorder()
     private let watcher = CorrectionWatcher()
-    private var context = AppContext()
-    private var recordingStarted = Date()
     private var cancellables: Set<AnyCancellable> = []
-    private var job: Task<Void, Never>?
+    /// Set while you're holding the key.
+    private var recording: Recording?
+    /// The last dictation to finish recording; the next one waits for it.
+    private var lastJob: Task<Void, Never>?
+    private var unfinishedJobs = 0
+    private let startSound = NSSound(named: NSSound.Name("Tink"))
+    private let stopSound = NSSound(named: NSSound.Name("Pop"))
+
+    private struct Recording {
+        let id = UUID()
+        let started = Date()
+        let session: SpeechSession
+        let context: Task<AppContext, Never>
+        var feeding: Task<Void, Never>?
+    }
+
+    /// Called when you press the talk key but Bolo can't dictate yet, to show why.
+    var onNeedsAttention: (() -> Void)?
 
     /// Taps shorter than this are treated as accidental.
     private let minimumHold: TimeInterval = 0.25
@@ -42,19 +60,23 @@ final class DictationController: ObservableObject {
         recorder.onLevel = { [weak self] level in self?.overlay.model.push(level: level) }
         watcher.onLearn = { [weak self] corrections in
             self?.vocabulary.learn(corrections)
-            let names = corrections.map(\.to).joined(separator: ", ")
-            self?.overlay.notice("Learned “\(names)”", symbol: "sparkles")
         }
 
         settings.$hotkey.dropFirst().sink { [weak self] key in
             self?.hotkey.hotkey = key
             self?.objectWillChange.send()
         }.store(in: &cancellables)
-        settings.$model.dropFirst().removeDuplicates().sink { [weak self] model in
-            self?.transcriber.load(model: model)
+        settings.$language.dropFirst().removeDuplicates().sink { [weak self] language in
+            self?.transcriber.use(language: language)
         }.store(in: &cancellables)
 
-        transcriber.load(model: settings.model)
+        FocusReader.limitWaiting()
+        if Permissions.microphone == .authorized { recorder.prepare() }
+        transcriber.use(language: settings.language)
+        DispatchQueue.global(qos: .utility).async {
+            RomanUrdu.warmUp()
+            AppPaths.removeUnusedModels()
+        }
     }
 
     /// The key listener can only start once Accessibility (or Input Monitoring) is granted; retried from Settings.
@@ -89,168 +111,145 @@ final class DictationController: ObservableObject {
     // MARK: - Recording
 
     private func beginRecording() {
-        guard phase == .idle else { return }
+        guard recording == nil else { return }
         guard Permissions.microphone == .authorized else {
-            Permissions.requestMicrophone { _ in }
-            overlay.notice("Bolo needs microphone access", symbol: "mic.slash", warning: true)
+            Permissions.requestMicrophone { [weak self] granted in if granted { self?.recorder.prepare() } }
+            onNeedsAttention?()
             return
         }
-        watcher.flush()
-        context = FocusReader.currentContext()
-        do {
-            try recorder.start()
-        } catch {
-            overlay.notice(error.localizedDescription, symbol: "mic.slash", warning: true)
-            return
+        if !transcriber.isReady {
+            switch transcriber.state {
+            case .loading: break  // seconds away: record now, and it's typed as soon as it's ready
+            case .failed: transcriber.retry(); onNeedsAttention?(); return
+            default: onNeedsAttention?(); return
+            }
         }
-        recordingStarted = Date()
-        phase = .recording
+
+        // The microphone first: everything else can happen while you're already talking.
+        let session = SpeechSession(transcriber: transcriber)
+        let app = NSWorkspace.shared.frontmostApplication
+        let context = Task.detached(priority: .userInitiated) { app.map(FocusReader.context(of:)) ?? AppContext() }
+        var new = Recording(session: session, context: context)
+        let id = new.id
+        recorder.start { [weak self] error in
+            guard let self, self.recording?.id == id else { return }
+            self.lastError = error.localizedDescription
+            self.cancelRecording()
+        }
         overlay.showListening()
-        if settings.playSounds { NSSound(named: NSSound.Name("Tink"))?.play() }
+        if settings.playSounds { startSound?.stop(); startSound?.play() }
+        transcriber.wake()
+
+        new.feeding = Task { [weak self] in
+            // Give the key press itself some room before touching other apps.
+            try? await Task.sleep(nanoseconds: 150_000_000)
+            guard !Task.isCancelled else { return }
+            self?.watcher.flush()
+            TextInserter.prepare()
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                guard !Task.isCancelled, let self else { return }
+                session.feed(self.recorder.samples(since: session.position))
+            }
+        }
+        recording = new
+        updatePhase()
     }
 
     private func cancelRecording() {
-        guard phase == .recording else { return }
-        _ = recorder.stop()
-        phase = .idle
-        overlay.hide()
+        guard let current = recording else { return }
+        current.feeding?.cancel()
+        current.session.cancel()
+        recorder.cancel()
+        recording = nil
+        updatePhase()
+        updateOverlay()
     }
 
     private func finishRecording() {
-        guard phase == .recording else { return }
-        let samples = recorder.stop()
-        let held = Date().timeIntervalSince(recordingStarted)
-        guard held >= minimumHold else {
-            phase = .idle
-            overlay.hide()
-            return
-        }
-        if settings.playSounds { NSSound(named: NSSound.Name("Pop"))?.play() }
-        guard !AudioRecorder.isSilent(samples) else {
-            phase = .idle
-            overlay.notice("Didn't catch that", symbol: "ear.trianglebadge.exclamationmark")
-            return
-        }
-        phase = .processing
-        overlay.showTranscribing()
-        let context = self.context
-        job = Task { [weak self] in
-            await self?.process(samples: samples, context: context)
+        guard let current = recording else { return }
+        guard Date().timeIntervalSince(current.started) >= minimumHold else { return cancelRecording() }
+        current.feeding?.cancel()
+        recording = nil
+        if settings.playSounds { stopSound?.stop(); stopSound?.play() }
+
+        let previous = lastJob
+        unfinishedJobs += 1
+        updatePhase()
+        updateOverlay()
+        let audio = recorder.finish()
+        lastJob = Task { [weak self] in
+            let samples = await audio.value
+            let result: Result<SpeechSession.Result, Error>
+            do { result = .success(try await current.session.finish(samples)) } catch { result = .failure(error) }
+            await previous?.value
+            await self?.deliver(result, from: current, seconds: Double(samples.count) / AudioRecorder.sampleRate)
+            guard let self else { return }
+            self.unfinishedJobs -= 1
+            self.updatePhase()
+            self.updateOverlay()
         }
     }
 
-    // MARK: - Processing
+    private func updatePhase() {
+        let now: Phase = recording != nil ? .recording : unfinishedJobs > 0 ? .processing : .idle
+        if now != phase { phase = now }
+    }
 
-    private func process(samples: [Float], context: AppContext) async {
-        defer { phase = .idle }
-        if !transcriber.isReady {
-            // Keep the thinking waveform up while the model finishes loading.
-            await transcriber.waitUntilReady()
-            guard transcriber.isReady else {
-                overlay.notice("Speech model isn't ready. Open Bolo Settings.", symbol: "exclamationmark.triangle", warning: true)
-                return
-            }
-            overlay.showTranscribing()
+    /// While you talk the waveform is yours; otherwise it shows Bolo thinking, then fades away.
+    private func updateOverlay() {
+        if recording != nil { return }
+        if unfinishedJobs > 0 { overlay.showTranscribing() } else { overlay.hide() }
+    }
+
+    // MARK: - Typing
+
+    private func deliver(_ result: Result<SpeechSession.Result, Error>, from recording: Recording, seconds: Double) async {
+        let said: SpeechSession.Result
+        switch result {
+        case .success(let value): said = value
+        case .failure(let error):
+            lastError = error.localizedDescription
+            return
         }
+        guard !said.text.isEmpty else { return }
+        // Whisper sometimes "hears" a stock phrase in a cough or a click.
+        if !said.isEnglish, seconds < 3, DictationPipeline.isLikelyHallucination(said.text) { return }
 
         let vocab = vocabulary.vocabulary
-        let raw: String
-        let romanUrdu: Bool
-        do {
-            (raw, romanUrdu) = try await transcribeChoosingLanguage(samples, vocabularyPrompt: vocab.whisperPrompt())
-        } catch {
-            lastError = error.localizedDescription
-            overlay.notice("Transcription failed", symbol: "exclamationmark.triangle", warning: true)
-            return
-        }
-
-        guard !DictationPipeline.isLikelyHallucination(raw) || samples.count > Int(AudioRecorder.sampleRate * 3) else {
-            overlay.notice("Didn't catch that", symbol: "ear.trianglebadge.exclamationmark")
-            return
-        }
-
+        let context = await recording.context.value
         let style = StyleResolver.resolve(context, overrides: settings.styleOverrides)
         var options = settings.pipelineOptions
-        options.romanUrdu = romanUrdu
+        options.romanUrdu = said.hasUrdu
         let pipeline = DictationPipeline(vocabulary: vocab, options: options)
-        var result = pipeline.process(raw, style: style)
+        var output = pipeline.process(said.text, style: style)
 
-        if settings.polishWithAppleIntelligence, !romanUrdu,
-           let polished = await Polisher.polish(result.text, style: style, vocabulary: vocab) {
-            result.text = pipeline.finishPolished(polished, style: style)
+        if settings.polishWithAppleIntelligence, !said.hasUrdu,
+           let polished = await Polisher.polish(output.text, style: style, vocabulary: vocab) {
+            output.text = pipeline.finishPolished(polished, style: style)
         }
 
-        guard !result.text.isEmpty || result.pressEnter else {
-            overlay.notice("Didn't catch that", symbol: "ear.trianglebadge.exclamationmark")
+        if output.text.isEmpty {
+            if output.pressEnter { TextInserter.pressReturn() }
             return
         }
+        history.add(output.text, app: context.appName, style: style)
 
-        let words = result.text.split(whereSeparator: \.isWhitespace).count
-        overlay.showDone(words: words, sent: result.pressEnter)
-        // If you switched apps while Bolo was thinking, still type into what's focused now.
-        if result.text.isEmpty {
-            TextInserter.pressReturn()
-        } else {
-            TextInserter.insert(spacedForInsertion(result.text), pressEnter: result.pressEnter)
-            history.add(result.text, app: context.appName, style: style)
-            if settings.learnFromEdits, !result.pressEnter { watcher.watch(inserted: result.text) }
-        }
-    }
+        // If this took very long (the model was still loading) and you've moved on to another app,
+        // don't surprise you there: it's in History.
+        let waited = Date().timeIntervalSince(recording.started) - seconds
+        if waited > 10, NSWorkspace.shared.frontmostApplication?.bundleIdentifier != context.bundleID { return }
 
-    /// Transcribe in the right language, and say whether the result should become Roman Urdu.
-    ///
-    /// Urdu is transcribed as Hindi (Devanagari), which spells out every vowel and so converts to
-    /// Roman Urdu far more reliably than Urdu script, where short vowels aren't written. The
-    /// Urdu prompt is written in mixed Devanagari and English, which nudges Whisper to keep
-    /// English words you mix in ("meeting", "call") in English letters.
-    private func transcribeChoosingLanguage(_ samples: [Float], vocabularyPrompt: String?) async throws -> (String, Bool) {
-        let urduPrompt = ["हाँ, मैं kal office में meeting के बाद call करूँगा, please email भेज देना।", vocabularyPrompt]
-            .compactMap { $0 }.joined(separator: " ")
-        func english() async throws -> Transcriber.Transcript {
-            try await transcriber.transcribeScored(samples, prompt: vocabularyPrompt, language: "en")
-        }
-        func urdu() async throws -> Transcriber.Transcript {
-            try await transcriber.transcribeScored(samples, prompt: urduPrompt, language: "hi")
-        }
-
-        switch settings.language {
-        case "en+ur":
-            if let guess = await transcriber.detectLanguage(samples) {
-                if guess.language == "en", guess.confidence >= 0.85 { return (try await english().text, false) }
-                if RomanUrdu.isUrduLike(language: guess.language), guess.confidence >= 0.5 {
-                    return (try await urdu().text, true)
-                }
-            } else if !transcriber.isMultilingual {
-                return (try await english().text, false)
-            }
-            // Not sure (often a mix of both): transcribe both ways and keep the one Whisper is surer of.
-            let en = try await english()
-            let ur = try await urdu()
-            return ur.confidence > en.confidence ? (ur.text, true) : (en.text, false)
-        case "ur-roman":
-            return (try await urdu().text, true)
-        case "auto":
-            return (try await transcriber.transcribe(samples, prompt: vocabularyPrompt, language: nil), false)
-        default:
-            return (try await transcriber.transcribe(samples, prompt: vocabularyPrompt, language: settings.language), false)
-        }
+        TextInserter.insert(spacedForInsertion(output.text), pressEnter: output.pressEnter)
+        if settings.learnFromEdits, !output.pressEnter { watcher.watch(inserted: output.text) }
     }
 
     /// Add a space when continuing right after a word in the same field.
     private func spacedForInsertion(_ text: String) -> String {
-        guard let element = FocusReader.focusedElement(),
-              let value = FocusReader.value(of: element),
-              let rangeValue: AXValue = FocusReader.attribute(element, kAXSelectedTextRangeAttribute) else { return text }
-        var range = CFRange()
-        guard AXValueGetValue(rangeValue, .cfRange, &range), range.location > 0 else { return text }
-        let ns = value as NSString
-        guard range.location <= ns.length else { return text }
-        let before = ns.substring(with: NSRange(location: range.location - 1, length: 1))
-        if let ch = before.first, !ch.isWhitespace, ch != "(", ch != "\u{201C}", ch != "\"",
-           text.first.map({ $0.isLetter || $0.isNumber }) == true {
-            return " " + text
-        }
-        return text
+        guard text.first.map({ $0.isLetter || $0.isNumber }) == true,
+              let before = FocusReader.characterBeforeCursor(),
+              !before.isWhitespace, !"(\u{201C}\"".contains(before) else { return text }
+        return " " + text
     }
 
     func pasteLast() {

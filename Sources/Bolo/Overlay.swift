@@ -7,8 +7,6 @@ final class OverlayModel: ObservableObject {
         case hidden
         case listening(since: Date)
         case transcribing
-        case done(words: Int, sent: Bool)
-        case notice(text: String, symbol: String, warning: Bool)
     }
 
     @Published var phase: Phase = .hidden
@@ -39,8 +37,7 @@ final class OverlayModel: ObservableObject {
 // MARK: - Views
 
 /// Just a coloured waveform near the bottom of the screen: no background, no circle.
-/// It follows your voice while you talk and rolls gently while Whisper works.
-/// Notices (like "Didn't catch that") show as a short caption instead.
+/// It follows your voice while you talk, rolls gently while Bolo works, and fades away when done.
 struct OverlayView: View {
     @ObservedObject var model: OverlayModel
 
@@ -64,9 +61,7 @@ struct OverlayView: View {
             Waveform(model: model, thinking: false)
         case .transcribing:
             Waveform(model: model, thinking: true)
-        case .notice(let text, let symbol, let warning):
-            NoticeCaption(text: text, symbol: symbol, warning: warning)
-        case .done, .hidden:
+        case .hidden:
             EmptyView()
         }
     }
@@ -123,30 +118,12 @@ private struct Waveform: View {
     }
 }
 
-private struct NoticeCaption: View {
-    let text: String
-    let symbol: String
-    let warning: Bool
-
-    var body: some View {
-        Label(text, systemImage: symbol)
-            .font(.system(size: 12, weight: .medium, design: .rounded))
-            .foregroundStyle(.white.opacity(0.92))
-            .lineLimit(2)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(Capsule().fill(Brand.inkDeep.opacity(0.88)))
-            .overlay(Capsule().strokeBorder((warning ? Color.orange : Color.white).opacity(0.18), lineWidth: 1))
-    }
-}
-
 // MARK: - Panel
 
 /// A click-through panel near the bottom of the screen that never steals focus.
 final class OverlayPanel {
     let model = OverlayModel()
     private var panel: NSPanel?
-    private var hideWork: DispatchWorkItem?
     private var orderOutWork: DispatchWorkItem?
 
     func showListening() {
@@ -156,18 +133,9 @@ final class OverlayPanel {
 
     func showTranscribing() { present(.transcribing) }
 
-    /// The text is in: just get out of the way.
-    func showDone(words: Int, sent: Bool) {
-        hide()
-    }
-
-    /// Errors and notes don't get a caption: the waveform just fades away, like after a success.
-    func notice(_ text: String, symbol: String = "info.circle", warning: Bool = false, seconds: Double = 2.4) {
-        hide()
-    }
-
+    /// Fade away, whether it worked or not.
     func hide() {
-        hideWork?.cancel()
+        orderOutWork?.cancel()
         model.visible = false
         let work = DispatchWorkItem { [weak self] in
             self?.panel?.orderOut(nil)
@@ -177,15 +145,7 @@ final class OverlayPanel {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
     }
 
-    private func hide(after seconds: Double) {
-        hideWork?.cancel()
-        let work = DispatchWorkItem { [weak self] in self?.hide() }
-        hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + seconds, execute: work)
-    }
-
     private func present(_ phase: OverlayModel.Phase) {
-        hideWork?.cancel()
         orderOutWork?.cancel()
         let wasVisible = model.visible
         model.phase = phase

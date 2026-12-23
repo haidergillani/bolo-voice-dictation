@@ -30,6 +30,21 @@ struct Hotkey: Codable, Equatable, Hashable {
     /// Device-specific flag bit that tells us whether this exact modifier (left vs right) is down.
     var modifierMask: UInt64? { KeyNames.modifierKeys[keyCode]?.mask }
 
+    /// Is the key physically held right now? For catching a release that macOS didn't tell us about.
+    var isPhysicallyDown: Bool {
+        if CGEventSource.keyState(.hidSystemState, key: CGKeyCode(keyCode)) { return true }
+        // keyState isn't dependable for modifiers, so also look at the modifier flags.
+        let flags = CGEventSource.flagsState(.hidSystemState)
+        switch Int(keyCode) {
+        case kVK_Function: return flags.contains(.maskSecondaryFn)
+        case kVK_Control, kVK_RightControl: return flags.contains(.maskControl)
+        case kVK_Shift, kVK_RightShift: return flags.contains(.maskShift)
+        case kVK_Command, kVK_RightCommand: return flags.contains(.maskCommand)
+        case kVK_Option, kVK_RightOption: return flags.contains(.maskAlternate)
+        default: return false
+        }
+    }
+
     static let relevantModifiers: CGEventFlags = [.maskCommand, .maskControl, .maskAlternate, .maskShift]
 
     var requiredFlags: CGEventFlags { CGEventFlags(rawValue: modifiers).intersection(Hotkey.relevantModifiers) }

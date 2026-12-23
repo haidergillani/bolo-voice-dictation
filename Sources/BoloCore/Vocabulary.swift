@@ -40,16 +40,6 @@ public struct Vocabulary: Codable, Equatable {
         }
     }
 
-    // MARK: - Whisper prompt
-
-    /// A short, natural sentence containing the vocabulary. Whisper's prompt
-    /// window is small (~224 tokens), so keep the most recent terms.
-    public func whisperPrompt(maxTerms: Int = 40) -> String? {
-        let recent = Array(terms.suffix(maxTerms))
-        guard !recent.isEmpty else { return nil }
-        return "Names and terms: " + recent.joined(separator: ", ") + "."
-    }
-
     // MARK: - Fixing a transcript
 
     public func apply(to text: String) -> String {

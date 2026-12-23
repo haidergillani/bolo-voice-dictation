@@ -202,12 +202,6 @@ final class VocabularyTests: XCTestCase {
         let v = Vocabulary(terms: ["Claude Code"])
         XCTAssertEqual(v.apply(to: "open claude code and run it"), "open Claude Code and run it")
     }
-
-    func testWhisperPrompt() {
-        let v = Vocabulary(terms: ["Ena", "Dayoung"])
-        XCTAssertEqual(v.whisperPrompt(), "Names and terms: Ena, Dayoung.")
-        XCTAssertNil(Vocabulary().whisperPrompt())
-    }
 }
 
 final class LearnerTests: XCTestCase {

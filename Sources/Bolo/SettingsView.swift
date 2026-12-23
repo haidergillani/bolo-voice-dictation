@@ -1,5 +1,6 @@
 import AppKit
 import BoloCore
+import BoloSpeech
 import SwiftUI
 
 enum SettingsTab: String, Hashable, CaseIterable, Identifiable {
@@ -126,7 +127,7 @@ private struct Sidebar: View {
 
     private var statusText: String {
         if !Permissions.allGranted || !controller.hotkeyActive { return "Needs setup" }
-        if !transcriber.isReady { return transcriber.state.shortLabel }
+        if !transcriber.isReady { return transcriber.shortStatusText }
         return "Ready"
     }
 }
@@ -260,14 +261,18 @@ private struct HomePage: View {
         case .downloading(let p):
             VStack(alignment: .leading, spacing: 4) {
                 ProgressView(value: p).tint(.white).frame(width: 260)
-                Text("Downloading speech model… \(Int(p * 100))%").font(.system(size: 11.5)).opacity(0.85)
+                Text(transcriber.statusText).font(.system(size: 11.5)).opacity(0.85)
             }
         case .loading:
-            Label("Loading speech model…", systemImage: "hourglass").font(.system(size: 12, weight: .medium)).opacity(0.9)
+            Label(transcriber.statusText, systemImage: "hourglass").font(.system(size: 12, weight: .medium)).opacity(0.9)
         case .ready:
-            Label("Speech model ready", systemImage: "checkmark.circle.fill").font(.system(size: 12, weight: .medium)).opacity(0.9)
-        case .failed(let message):
-            Label(message, systemImage: "exclamationmark.triangle.fill").font(.system(size: 12, weight: .medium)).lineLimit(1)
+            Label(transcriber.statusText, systemImage: "checkmark.circle.fill").font(.system(size: 12, weight: .medium)).opacity(0.9)
+        case .failed:
+            HStack(spacing: 10) {
+                Label(transcriber.statusText, systemImage: "exclamationmark.triangle.fill")
+                    .font(.system(size: 12, weight: .medium)).lineLimit(1)
+                Button("Try Again") { transcriber.retry() }.controlSize(.small)
+            }
         case .idle:
             EmptyView()
         }
@@ -576,70 +581,94 @@ private struct SpeechPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            PageHeader(title: "Speech", subtitle: "Whisper runs on your Mac's Neural Engine. Pick speed or accuracy.")
-
-            Card(title: "Model", subtitle: transcriber.state.label) {
-                VStack(spacing: 8) {
-                    ForEach(WhisperModelOption.all) { option in
-                        ModelOptionRow(option: option, selected: settings.model == option.id) {
-                            settings.model = option.id
-                        }
-                    }
-                }
-                if case .downloading(let p) = transcriber.state {
-                    ProgressView(value: p)
-                }
-            }
+            PageHeader(title: "Speech", subtitle: "Nothing to tune. Bolo picks the right engine by itself, and it all runs on this Mac.")
 
             Card {
-                SettingRow(title: "Language",
-                           detail: settings.language == "en+ur"
-                               ? "Speak English or Urdu; Bolo detects which, every time. Urdu is typed in Roman letters: “Ap kaise hain”."
-                               : "English only is fastest. Other languages need the Best model.") {
+                SettingRow(title: "Language", detail: languageDetail) {
                     Picker("", selection: $settings.language) {
                         ForEach(Self.languages, id: \.0) { Text($0.1).tag($0.0) }
                     }
                     .labelsHidden()
                     .frame(width: 190)
                 }
-                if settings.language != "en", settings.model.hasSuffix(".en") {
-                    Label("English-only models can't do other languages. Pick Best above.", systemImage: "exclamationmark.triangle.fill")
-                        .font(.system(size: 11.5)).foregroundStyle(.orange)
+            }
+
+            Card(title: "Engines", subtitle: "Downloaded once, then always loaded, so there's nothing to wait for between dictations.") {
+                if transcriber.usesEnglish {
+                    EngineRow(name: "English", detail: "Parakeet by NVIDIA. About 450 MB.", state: transcriber.english) { transcriber.retry() }
+                }
+                if transcriber.usesMultilingual {
+                    EngineRow(name: transcriber.usesEnglish ? "Urdu" : "Your language",
+                              detail: "Whisper large-v3 turbo by OpenAI. About 630 MB.", state: transcriber.multilingual) { transcriber.retry() }
                 }
             }
         }
     }
+
+    private var languageDetail: String {
+        switch settings.language {
+        case "en+ur": return "Speak English or Urdu, and switch between sentences. Bolo detects which. Urdu is typed in Roman letters: “Ap kaise hain”."
+        case "en": return "The fastest choice, if you only dictate in English."
+        case "ur-roman": return "Everything is heard as Urdu and typed in Roman letters. Best if you mix a lot of English words into Urdu."
+        default: return "Dictate in this language only."
+        }
+    }
 }
 
-private struct ModelOptionRow: View {
-    let option: WhisperModelOption
-    let selected: Bool
-    let action: () -> Void
+private struct EngineRow: View {
+    let name: String
+    let detail: String
+    let state: Transcriber.State
+    let retry: () -> Void
 
     var body: some View {
-        Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: selected ? "largecircle.fill.circle" : "circle")
-                    .font(.system(size: 16))
-                    .foregroundStyle(selected ? Brand.accent : Color.secondary)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(option.name).font(.system(size: 13, weight: .medium))
-                    Text(option.detail).font(.system(size: 11.5)).foregroundStyle(.secondary)
-                }
-                Spacer()
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name).font(.system(size: 13, weight: .medium))
+                Text(detail).font(.system(size: 11.5)).foregroundStyle(.secondary)
             }
-            .padding(10)
-            .background(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .fill(selected ? Brand.accent.opacity(0.10) : Color.primary.opacity(0.03))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(selected ? Brand.accent.opacity(0.5) : Color.clear, lineWidth: 1)
-            )
-            .contentShape(Rectangle())
+            Spacer()
+            switch state {
+            case .ready:
+                Label("Ready", systemImage: "checkmark.circle.fill")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(Color.green)
+            case .loading, .idle:
+                ProgressView().controlSize(.small)
+                Text("Getting ready…").font(.system(size: 12)).foregroundStyle(.secondary)
+            case .downloading(let p):
+                ProgressView(value: p).frame(width: 110)
+                Text("\(Int(p * 100))%").font(.system(size: 12)).monospacedDigit().foregroundStyle(.secondary)
+            case .failed(let why):
+                Text(why).font(.system(size: 11.5)).foregroundStyle(.orange).lineLimit(2)
+                Button("Try Again", action: retry)
+            }
         }
-        .buttonStyle(.plain)
+        .padding(.vertical, 2)
+    }
+}
+
+extension Transcriber {
+    /// One line for the menu and Home page.
+    var statusText: String {
+        // English works while Urdu is still on its way.
+        let extra = usesEnglish && usesMultilingual && english == .ready && multilingual != .ready
+        switch state {
+        case .idle, .loading: return extra ? "English is ready. Getting Urdu ready…" : "Getting ready…"
+        case .downloading(let p):
+            let percent = "\(Int(p * 100))%"
+            return extra ? "English is ready. Downloading Urdu… \(percent)" : "Downloading… \(percent) (only once)"
+        case .ready: return "Ready"
+        case .failed(let why): return extra ? "English is ready. Urdu didn't load: \(why)" : why
+        }
+    }
+
+    var shortStatusText: String {
+        switch state {
+        case .idle, .loading: return "Getting ready…"
+        case .downloading(let p): return "Downloading \(Int(p * 100))%"
+        case .ready: return "Ready"
+        case .failed: return "Didn't load"
+        }
     }
 }
 
@@ -670,7 +699,7 @@ private struct WritingPage: View {
                 }
                 Divider()
                 SettingRow(title: "Polish with Apple Intelligence",
-                           detail: Polisher.isAvailable ? "An extra on-device pass for smoother grammar."
+                           detail: Polisher.isAvailable ? "Smoother grammar, but it can add a few seconds to every dictation."
                                : Polisher.unavailableReason + " Bolo uses its built-in rules instead.") {
                     Toggle("", isOn: $settings.polishWithAppleIntelligence).labelsHidden().toggleStyle(.switch)
                 }
@@ -785,7 +814,7 @@ private struct VocabularyPage: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            PageHeader(title: "Vocabulary", subtitle: "Names and words Bolo should spell your way. They also help Whisper hear them right.")
+            PageHeader(title: "Vocabulary", subtitle: "Names and words Bolo should spell your way. Near misses are fixed to match.")
 
             Card(title: "Your words") {
                 HStack {
@@ -978,7 +1007,7 @@ private struct PrivacyPage: View {
                 PrivacyPoint(symbol: "mic", title: "Audio stays here",
                              text: "Recorded only while you hold your talk key, transcribed on this Mac, then discarded. Never saved, never uploaded.")
                 PrivacyPoint(symbol: "network.slash", title: "No servers, no account",
-                             text: "Bolo has no analytics and nothing to log in to. Its only internet use is downloading the open-source speech model from huggingface.co, once. After that it works offline.")
+                             text: "Bolo has no analytics and nothing to log in to. Its only internet use is downloading the two open-source speech models from huggingface.co, once. After that it works offline.")
                 PrivacyPoint(symbol: "keyboard", title: "Keys are checked, not recorded",
                              text: "Bolo looks at each key press only to see if it's your talk key. It doesn't store or send what you type.")
                 PrivacyPoint(symbol: "text.cursor", title: "Learning names",
@@ -991,7 +1020,7 @@ private struct PrivacyPage: View {
 
             Card(title: "Your data on disk") {
                 HStack {
-                    Text("Your history, vocabulary and the speech model are in Application Support › Bolo. Deleting the app leaves them; delete this folder to remove them.")
+                    Text("Your history, vocabulary and the speech models are in Application Support › Bolo. Deleting the app leaves them; delete this folder to remove them.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
                     Spacer()
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.support]) }

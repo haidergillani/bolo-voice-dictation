@@ -17,25 +17,18 @@ enum AppPaths {
         return dir
     }
 
+    /// The smaller models older versions offered. Nothing uses them any more.
+    static func removeUnusedModels() {
+        for name in ["openai_whisper-small.en", "openai_whisper-base.en"] {
+            try? FileManager.default.removeItem(
+                at: models.appendingPathComponent("models/argmaxinc/whisperkit-coreml/\(name)", isDirectory: true))
+        }
+    }
+
     static var vocabulary: URL { support.appendingPathComponent("vocabulary.json") }
     /// Every dictation, one JSON object per line. Lives outside the app, so updating or
     /// reinstalling Bolo keeps it.
     static var history: URL { support.appendingPathComponent("history.jsonl") }
-}
-
-struct WhisperModelOption: Identifiable, Hashable {
-    let id: String
-    let name: String
-    let detail: String
-
-    static let all: [WhisperModelOption] = [
-        WhisperModelOption(id: "openai_whisper-large-v3-v20240930_turbo_632MB", name: "Best (Large v3 Turbo)",
-                           detail: "~630 MB. Most accurate."),
-        WhisperModelOption(id: "openai_whisper-small.en", name: "Balanced (Small, English)",
-                           detail: "~480 MB. Good accuracy, lighter."),
-        WhisperModelOption(id: "openai_whisper-base.en", name: "Fast (Base, English)",
-                           detail: "~140 MB. Fastest, slightly less accurate."),
-    ]
 }
 
 /// All the switches, saved in UserDefaults.
@@ -46,7 +39,6 @@ final class AppSettings: ObservableObject {
     @Published var hotkey: Hotkey {
         didSet { if let data = try? JSONEncoder().encode(hotkey) { d.set(data, forKey: "hotkeyV2") } }
     }
-    @Published var model: String { didSet { d.set(model, forKey: "model") } }
     /// "en", "en+ur" (English or Urdu, detected each time; Urdu is typed as Roman Urdu),
     /// "ur-roman", "auto", or another Whisper language code.
     @Published var language: String { didSet { d.set(language, forKey: "language") } }
@@ -66,9 +58,8 @@ final class AppSettings: ObservableObject {
 
     private init() {
         d.register(defaults: [
-            "model": WhisperModelOption.all[0].id,
             "language": "en+ur",
-            "polish": true,
+            "polish": false,
             "learnFromEdits": true,
             "casualLowercase": false,
             "sendPhraseIsEnter": false,
@@ -82,7 +73,6 @@ final class AppSettings: ObservableObject {
         } else {
             hotkey = Hotkey.migrate(legacy: d.string(forKey: "hotkey") ?? "") ?? .fn
         }
-        model = d.string(forKey: "model") ?? WhisperModelOption.all[0].id
         var savedLanguage = d.string(forKey: "language") ?? "en+ur"
         // Older versions defaulted to English only; switch once to English + Roman Urdu.
         if !d.bool(forKey: "languageV2"), savedLanguage == "en" {
@@ -91,6 +81,12 @@ final class AppSettings: ObservableObject {
         }
         d.set(true, forKey: "languageV2")
         language = savedLanguage
+        // It used to be on by default, but it can add seconds to every dictation. Turn it off once;
+        // switching it back on sticks.
+        if !d.bool(forKey: "polishV2") {
+            d.removeObject(forKey: "polish")
+            d.set(true, forKey: "polishV2")
+        }
         polishWithAppleIntelligence = d.bool(forKey: "polish")
         learnFromEdits = d.bool(forKey: "learnFromEdits")
         casualLowercase = d.bool(forKey: "casualLowercase")
